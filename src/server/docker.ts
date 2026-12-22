@@ -56,16 +56,10 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
   let child: ChildProcess | undefined;
 
   const create = async (): Promise<string> => {
-    // Containers of runs that were killed. Recent ones may belong to a run in progress.
-    await docker(
-      "container",
-      "prune",
-      "--force",
-      "--filter",
-      `label=${LABEL}`,
-      "--filter",
-      "until=1h",
-    );
+    // Containers of runs that were killed. Recent ones may belong to a run in progress. This is
+    // only housekeeping, and Docker refuses it while another worker is doing the same.
+    const old = [`label=${LABEL}`, "until=1h"].flatMap((filter) => ["--filter", filter]);
+    await docker("container", "prune", "--force", ...old).catch(() => undefined);
     const preload = `/preload${extname(PRELOAD_FILE.pathname)}`;
     const mounts = [
       [build.path, APP] as const,
