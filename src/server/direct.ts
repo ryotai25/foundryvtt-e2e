@@ -39,15 +39,18 @@ export function directLauncher(plan: LaunchPlan): Launcher {
     },
     exitReason: () => (child === undefined ? "not started" : describeExit(child)),
     stop: async () => {
-      if (child === undefined || describeExit(child) !== undefined) return;
+      if (child === undefined) return;
       const running = child;
-      const exited = once(running, "exit");
-      // The preload script exits on this. Signals would end the process on Windows without
-      // letting Foundry release its lock.
-      running.stdin?.end();
-      const force = setTimeout(() => running.kill("SIGKILL"), STOP_TIMEOUT_MS);
-      await exited;
-      clearTimeout(force);
+      if (describeExit(running) === undefined) {
+        const exited = once(running, "exit");
+        // The preload script exits on this. Signals would end the process on Windows without
+        // letting Foundry release its lock.
+        running.stdin?.end();
+        const force = setTimeout(() => running.kill("SIGKILL"), STOP_TIMEOUT_MS);
+        await exited;
+        clearTimeout(force);
+      }
+      // A process that was killed leaves its lock behind, which would block the next start.
       if (running.signalCode !== null) {
         await rm(join(dataPath, "Config", "options.json.lock"), FORCE);
       }

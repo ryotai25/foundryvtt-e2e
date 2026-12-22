@@ -178,13 +178,13 @@ Docker mounts the installed app and the package, read-only, into an official Nod
 
 Disposable data paths go in the OS temporary directory. Only `install` reads the zip.
 
-Sources for type reference are extracted to `foundry/` in each repo and ignored by git, because Foundry may not be redistributed. `source` stops if the destination is not ignored by git.
+Sources for type reference are extracted to `foundry/` in each repo and ignored by git, because Foundry may not be redistributed. `source` stops if either destination folder is not ignored by git, or was not created by `source`.
 
 ### Supplying the package under test
 
 Direct launch uses symlinks; Docker uses mounts. The repo lies outside the temporary directory, so the symlinks cannot loop.
 
-**Compendium packs (LevelDB) are always copied.** The package folder is a real directory whose top-level entries are symlinks, except for the packs, which are copies.
+**Compendium packs (LevelDB) are always copied.** The package folder is a real directory whose top-level entries are symlinks, except for the packs and `storage/`, which are copies because Foundry writes to them. With `up --keep`, links are renewed on each start and copies are left alone, so what was added in Foundry stays; delete the kept folder to take in new pack contents.
 
 When a copy of emoklore was symlinked as a whole folder and opened by two servers, the second could not get the lock and ran a repair on files the first was using. `MANIFEST` was rebuilt and the original files were moved to `lost/`. With only the packs copied, both servers read every document and the originals did not change.
 
@@ -199,7 +199,7 @@ Under Docker the links become mounts and the packs are copied in with the data p
 - Return only after `game.ready`
 - Suppress the welcome tour of a new world (`core.welcome`). A few seconds after login it covers the whole screen and blocks clicks. Setting `core.tourProgress` in localStorage to `{"core":{"welcome":0}}` before the page opens prevents both the tour and the default scene it creates
 - A new world starts with two introductory chat messages, so tests must not assume a message count
-- Collect page exceptions and `console.error`, and fail the test if any remain at the end. `ui.notifications.error()` also goes to the console, so exclude an error whose whole text is a notification that was shown. A partial match is not enough: Foundry logs a hook's exception and also notifies its message. Actions the server refuses for lack of permission appear in `console.error` too, so tests allow a refusal they expect with `foundry.allowErrors()`
+- Collect page exceptions and `console.error`, and fail the test if any remain at the end. `ui.notifications.error()` also goes to the console, so let each error notification account for one error with exactly its text on the same page: exclude an error whose whole text is a notification that was shown. A partial match is not enough: Foundry logs a hook's exception and also notifies its message. Actions the server refuses for lack of permission appear in `console.error` too, so tests allow a refusal they expect with `foundry.allowErrors()`
 
 ## Language and static checks
 
