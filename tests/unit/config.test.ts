@@ -19,6 +19,7 @@ describe("resolveConfig", () => {
         packages: [resolve("/repo"), resolve("/sys")],
         testDir: resolve("/repo/tests/live"),
         shareWorld: false,
+        language: undefined,
       },
     );
   });

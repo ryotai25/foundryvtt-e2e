@@ -37,6 +37,7 @@ export default defineConfig<object, { foundryTarget: FoundryTarget | undefined }
           license: licensePath(store),
           packages,
           shareWorld: config.shareWorld,
+          language: config.language,
         },
       },
     };

@@ -12,6 +12,7 @@ export async function login(
   server: FoundryServer,
   user: string,
   errors: ErrorCollector,
+  language?: string,
 ): Promise<Page> {
   const context = await browser.newContext({ baseURL: server.url });
   try {
@@ -22,6 +23,13 @@ export async function login(
         localStorage.setItem(key, JSON.stringify({ core: { welcome: 0 } }));
       }
     });
+    if (language !== undefined) {
+      await context.addInitScript((value) => {
+        if (localStorage.getItem("core.language") === null) {
+          localStorage.setItem("core.language", JSON.stringify(value));
+        }
+      }, language);
+    }
     const page = await context.newPage();
     await errors.watch(page, user);
     await page.goto("/join");

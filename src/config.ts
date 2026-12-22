@@ -12,6 +12,8 @@ export interface FoundryConfig {
   readonly system?: { readonly path: string };
   /** Where the tests are, relative to the configuration file. Defaults to "tests/live". */
   readonly testDir?: string;
+  /** Interface language, such as "ja". Its translation module has to be among the packages. */
+  readonly language?: string;
   /** Keep one world for all test files of a worker instead of one per file. */
   readonly shareWorld?: boolean;
 }
@@ -25,9 +27,10 @@ export interface ResolvedConfig {
   readonly packages: readonly string[];
   readonly testDir: string;
   readonly shareWorld: boolean;
+  readonly language: string | undefined;
 }
 
-const KEYS = new Set(["foundry", "packages", "system", "testDir", "shareWorld"]);
+const KEYS = new Set(["foundry", "packages", "system", "testDir", "shareWorld", "language"]);
 
 /** Check a configuration and make its paths absolute. */
 export function resolveConfig(value: unknown, file: string): ResolvedConfig {
@@ -43,7 +46,7 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
     isObject(entry) && typeof entry["path"] === "string"
       ? resolve(base, entry["path"])
       : fail("every package needs a path");
-  const { foundry, packages, system, testDir = "tests/live", shareWorld = false } = value;
+  const { foundry, packages, system, testDir = "tests/live", shareWorld = false, language } = value;
   if (
     !Array.isArray(foundry) ||
     foundry.length === 0 ||
@@ -55,11 +58,15 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
   const listed: readonly unknown[] = packages;
   if (typeof testDir !== "string") return fail('"testDir" must be a string');
   if (typeof shareWorld !== "boolean") return fail('"shareWorld" must be true or false');
+  if (language !== undefined && typeof language !== "string") {
+    return fail('"language" must be a string');
+  }
   return {
     foundry,
     packages: [...listed, ...(system === undefined ? [] : [system])].map(packagePath),
     testDir: resolve(base, testDir),
     shareWorld,
+    language,
   };
 }
 

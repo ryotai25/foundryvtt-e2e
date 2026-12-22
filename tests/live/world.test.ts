@@ -24,3 +24,12 @@ test("tests in a file share the world until it is reset", async ({ foundry }) =>
   const after = await foundry.join("Gamemaster");
   expect(await after.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("hello");
 });
+
+test("a restart keeps the world", async ({ foundry }) => {
+  const before = await foundry.join("Gamemaster");
+  await before.evaluate(([scope, key]) => game.settings.set(scope, key, "kept"), KEY);
+  await foundry.restart();
+  expect(before.isClosed()).toBe(true);
+  const after = await foundry.join("Player");
+  expect(await after.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("kept");
+});

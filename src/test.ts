@@ -26,6 +26,8 @@ export interface Foundry {
   join(user: string | JoinOptions): Promise<Page>;
   /** Replace the world with a new one. Pages joined before this are closed. */
   reset(): Promise<void>;
+  /** Restart the server on the same world. Pages joined before this are closed. */
+  restart(): Promise<void>;
   /** Accept console errors and page exceptions that match, such as an expected refusal. */
   allowErrors(pattern: string | RegExp): void;
 }
@@ -33,10 +35,11 @@ export interface Foundry {
 /** What the generated Playwright configuration passes to the fixtures. */
 export interface FoundryTarget extends ServerOptions {
   readonly shareWorld: boolean;
+  readonly language: string | undefined;
 }
 
 interface WorldHolder {
-  current: { readonly server: FoundryServer; readonly file: string } | undefined;
+  current: { readonly server: FoundryServer; readonly file: string; checked: boolean } | undefined;
 }
 
 export const test = base.extend<
@@ -69,7 +72,7 @@ export const test = base.extend<
       holder.current = undefined;
       await old?.server.stop();
       const server = await createWorld(browser, target);
-      holder.current = { server, file: testInfo.file };
+      holder.current = { server, file: testInfo.file, checked: false };
       return server;
     };
     const reusable =
@@ -101,14 +104,22 @@ export const test = base.extend<
           })();
           await preparing;
         }
-        const page = await login(browser, server, name, errors);
+        const page = await login(browser, server, name, errors, target.language);
         pages.push({ user: name, page });
-        await assertModulesActive(page, server);
+        // Only once per world: a test may well switch a module off.
+        if (holder.current?.checked === false) {
+          await assertModulesActive(page, server);
+          holder.current.checked = true;
+        }
         return page;
       },
       reset: async () => {
         await closePages();
         server = await replaceWorld();
+      },
+      restart: async () => {
+        await closePages();
+        await server.restart();
       },
       allowErrors: (pattern) => {
         errors.allow(pattern);

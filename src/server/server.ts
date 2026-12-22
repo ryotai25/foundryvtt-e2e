@@ -22,9 +22,10 @@ export interface FoundryServer {
   readonly url: string;
   readonly build: FoundryBuild;
   readonly packages: readonly PackageSource[];
-  readonly dataPath: string;
   /** Everything the server has printed so far. */
   log(): string;
+  /** Stop the server and start it again on the same data and address. */
+  restart(): Promise<void>;
   /** Stop the server and delete its data path. */
   stop(): Promise<void>;
 }
@@ -102,41 +103,59 @@ export async function startServer({
     throw new Error(`No license signature at ${license}. Run: foundry-live-test license <file>`);
   }
   const dataPath = createDataPath({ build, license, packages });
-  const port = await freePort();
-  const url = `http://127.0.0.1:${port}`;
-  const child = spawn(
-    process.execPath,
-    [
-      `--import=${PRELOAD}`,
-      join(build.path, "main.mjs"),
-      `--dataPath=${dataPath}`,
-      `--port=${port}`,
-      `--world=${WORLD_ID}`,
-      "--headless",
-      "--noupdate",
-      "--noupnp",
-      // Without this, /join answers before the server can serve a login.
-      "--noipdiscovery",
-    ],
-    { stdio: ["pipe", "pipe", "pipe"] },
-  );
   let output = "";
-  const append = (chunk: Buffer): void => {
-    output += chunk.toString();
-  };
-  child.stdout.on("data", append);
-  child.stderr.on("data", append);
   const log = (): string => stripVTControlCharacters(output);
+  let child: ChildProcess | undefined;
   const stop = async (): Promise<void> => {
-    await terminate(child);
+    if (child !== undefined) await terminate(child);
     rmSync(dataPath, { recursive: true, force: true, maxRetries: 3 });
   };
 
-  const problem = await waitForWorld(child, url, timeoutMs);
-  if (problem !== undefined) {
+  try {
+    const port = await freePort();
+    const url = `http://127.0.0.1:${port}`;
+    const launch = async (): Promise<void> => {
+      child = spawn(
+        process.execPath,
+        [
+          `--import=${PRELOAD}`,
+          join(build.path, "main.mjs"),
+          `--dataPath=${dataPath}`,
+          `--port=${port}`,
+          `--world=${WORLD_ID}`,
+          "--headless",
+          "--noupdate",
+          "--noupnp",
+          // Without this, /join answers before the server can serve a login.
+          "--noipdiscovery",
+        ],
+        { stdio: ["pipe", "pipe", "pipe"] },
+      );
+      for (const stream of [child.stdout, child.stderr]) {
+        stream?.on("data", (chunk: Buffer) => {
+          output += chunk.toString();
+        });
+      }
+      const problem = await waitForWorld(child, url, timeoutMs);
+      if (problem !== undefined) {
+        const tail = log().trimEnd().split("\n").slice(-20).join("\n");
+        throw new Error(`${problem}\nThe end of the server log:\n${tail}`);
+      }
+    };
+    await launch();
+    return {
+      url,
+      build,
+      packages,
+      log,
+      stop,
+      restart: async () => {
+        if (child !== undefined) await terminate(child);
+        await launch();
+      },
+    };
+  } catch (error) {
     await stop();
-    const tail = log().trimEnd().split("\n").slice(-20).join("\n");
-    throw new Error(`${problem}\nThe end of the server log:\n${tail}`);
+    throw error;
   }
-  return { url, build, packages, dataPath, log, stop };
 }
