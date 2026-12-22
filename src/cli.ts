@@ -1,31 +1,77 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "./config.ts";
+import { readPackage, signLicense } from "./server/index.ts";
 import {
+  copySources,
+  type FoundryBuild,
   importLicense,
   inNodeRange,
   installZip,
   isSupported,
+  keptDataPath,
   licensePath,
   listBuilds,
   openStore,
   resolveBuild,
+  saveLicense,
 } from "./store/index.ts";
+import { up } from "./up.ts";
 
-const USAGE = `Usage:
-  foundry-live-test install <zip>     Extract a Foundry zip and register it
-  foundry-live-test license <file>    Import a license.json signed on this machine
-  foundry-live-test test [--config <file>] [-- <playwright options>]
-                                      Run the tests (default: foundry.config.ts)
+const USAGE = `Usage: foundry-live-test <command> [options]
+
+  install <zip>       Extract a Foundry zip and register it
+  license [<file>]    Import a signed license.json, or sign one in the browser
+  test [-- <args>]    Run the tests, passing <args> to Playwright
+  up                  Start the environment of the tests, to use by hand
+  source [<folder>]   Copy Foundry's client and common sources (default: foundry)
+  init                Create a configuration and a first test
+
+Options:
+  --config <file>     Configuration file (default: foundry.config.ts)
+  --foundry <version> Foundry version, such as 14 or 14.371 (default: from the configuration)
+  --docker            Run Foundry in Docker (test, up, license)
+  --keep              Keep the world for the next time (up)
+  --port <number>     Port to listen on (up)
 `;
 
+interface Options {
+  readonly config: string;
+  readonly foundry: string | undefined;
+  readonly docker: boolean;
+  readonly keep: boolean;
+  readonly port: number | undefined;
+}
+
 const store = openStore();
+
+function warnAboutNode(build: FoundryBuild): void {
+  if (build.nodeRange === undefined || inNodeRange(build.nodeRange, process.version)) return;
+  console.warn(
+    `Warning: Foundry ${build.version} asks for Node ${build.nodeRange}, ` +
+      `but this is ${process.version}`,
+  );
+}
+
+/** The version named on the command line, else the first one in the configuration, else v14. */
+async function chooseBuild({ foundry, config }: Options): Promise<FoundryBuild> {
+  const wanted =
+    foundry ?? (existsSync(config) ? (await loadConfig(config)).foundry[0] : undefined) ?? "14";
+  return resolveBuild(listBuilds(store), wanted);
+}
+
+function requireLicense(docker: boolean): string {
+  const file = licensePath(store, docker ? "docker" : "direct");
+  if (existsSync(file)) return file;
+  const flag = docker ? " --docker" : "";
+  throw new Error(`No license signature. Run: foundry-live-test license${flag}`);
+}
 
 function install(zip: string): void {
   const { build, added } = installZip(store, zip);
@@ -39,38 +85,122 @@ function install(zip: string): void {
   }
 }
 
-async function test(configFile: string, playwrightArgs: readonly string[]): Promise<number> {
-  const file = resolve(configFile);
-  if (!existsSync(file)) throw new Error(`No configuration file at ${file}`);
-  // Report configuration problems here, where they are not buried in Playwright's output.
-  const config = await loadConfig(file);
-  const builds = listBuilds(store);
-  for (const version of config.foundry) {
-    const build = resolveBuild(builds, version);
-    if (build.nodeRange !== undefined && !inNodeRange(build.nodeRange, process.version)) {
-      console.warn(
-        `Warning: Foundry ${build.version} asks for Node ${build.nodeRange}, ` +
-          `but this is ${process.version}`,
-      );
-    }
+async function license(file: string | undefined, options: Options): Promise<void> {
+  if (file !== undefined) {
+    const use = importLicense(store, file);
+    console.log(`Imported the signature for ${use === "direct" ? "direct launch" : "Docker"}`);
+    return;
   }
-  if (!existsSync(licensePath(store))) {
-    throw new Error("No license signature. Run: foundry-live-test license <file>");
-  }
+  const build = await chooseBuild(options);
+  const interrupted = new AbortController();
+  process.once("SIGINT", () => {
+    interrupted.abort();
+  });
+  const text = await signLicense(
+    build,
+    options.docker,
+    (url) => {
+      console.log(`Open ${url} in a browser, enter your license key and accept the agreement.`);
+      console.log("Waiting. Press Ctrl+C to give up.");
+    },
+    interrupted.signal,
+  );
+  saveLicense(store, options.docker ? "docker" : "direct", text);
+  console.log("Saved the signature");
+}
 
-  const cli = join(
-    dirname(createRequire(import.meta.url).resolve("@playwright/test/package.json")),
-    "cli.js",
-  );
-  const playwrightConfig = fileURLToPath(
-    new URL(`./playwright.config${extname(import.meta.url)}`, import.meta.url),
-  );
+async function test(options: Options, playwrightArgs: readonly string[]): Promise<number> {
+  const { config: file, docker, foundry } = options;
+  // Report configuration problems here, where they are not buried in Playwright's output.
+  const { foundry: versions } = await loadConfig(file);
+  const builds = listBuilds(store);
+  for (const version of foundry === undefined ? versions : [foundry]) {
+    const build = resolveBuild(builds, version);
+    if (!docker) warnAboutNode(build);
+  }
+  requireLicense(docker);
+
+  const playwright = createRequire(import.meta.url).resolve("@playwright/test/package.json");
+  const config = new URL(`./playwright.config${extname(import.meta.url)}`, import.meta.url);
   const { status } = spawnSync(
     process.execPath,
-    [cli, "test", `--config=${playwrightConfig}`, ...playwrightArgs],
-    { stdio: "inherit", env: { ...process.env, FOUNDRY_LIVE_TEST_CONFIG: file } },
+    [
+      join(dirname(playwright), "cli.js"),
+      "test",
+      `--config=${fileURLToPath(config)}`,
+      ...playwrightArgs,
+    ],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        FOUNDRY_LIVE_TEST_CONFIG: file,
+        FOUNDRY_LIVE_TEST_DOCKER: docker ? "1" : "0",
+        ...(foundry === undefined ? {} : { FOUNDRY_LIVE_TEST_VERSION: foundry }),
+      },
+    },
   );
   return status ?? 1;
+}
+
+async function startUp(options: Options): Promise<void> {
+  const { docker, keep, port, config } = options;
+  const build = await chooseBuild(options);
+  if (!docker) warnAboutNode(build);
+  const packages = (await loadConfig(config)).packages.map(readPackage);
+  const [first] = packages;
+  if (keep && first === undefined) throw new Error("--keep needs at least one package");
+  await up({
+    build,
+    license: requireLicense(docker),
+    packages,
+    docker,
+    hotReload: true,
+    ...(port === undefined ? {} : { port }),
+    ...(keep && first !== undefined
+      ? { dataPath: keptDataPath(store, first.id, build.generation) }
+      : {}),
+  });
+}
+
+async function source(folder: string, options: Options): Promise<void> {
+  const target = resolve(folder);
+  // Foundry may not be redistributed, so its sources must never end up in a commit.
+  const { status } = spawnSync("git", ["check-ignore", "--quiet", join(target, "client")], {
+    cwd: existsSync(target) ? target : process.cwd(),
+  });
+  if (status !== 0) {
+    throw new Error(`${target} is not ignored by git. Add it to .gitignore first.`);
+  }
+  const build = await chooseBuild(options);
+  copySources(build, target);
+  console.log(`Copied the client and common sources of Foundry ${build.version} to ${target}`);
+}
+
+function init(options: Options): void {
+  const files = {
+    [options.config]: `import { defineConfig } from "foundry-live-test";
+
+export default defineConfig({
+  foundry: ["14"],
+  packages: [{ path: "." }],
+});
+`,
+    [resolve("tests/live/join.test.ts")]: `import { expect, test } from "foundry-live-test";
+
+test("a player can join", async ({ foundry }) => {
+  const player = await foundry.join({ name: "Player", role: "PLAYER" });
+  await expect(player.locator("#sidebar")).toBeVisible();
+});
+`,
+  };
+  const existing = Object.keys(files).find((file) => existsSync(file));
+  if (existing !== undefined) throw new Error(`${existing} already exists; nothing was written`);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    console.log(`Created ${relative(process.cwd(), file)}`);
+  }
 }
 
 async function main(args: readonly string[]): Promise<number> {
@@ -80,25 +210,54 @@ async function main(args: readonly string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: [...own],
     allowPositionals: true,
-    options: { config: { type: "string" }, help: { type: "boolean", short: "h" } },
+    options: {
+      config: { type: "string", default: "foundry.config.ts" },
+      foundry: { type: "string" },
+      docker: { type: "boolean", default: false },
+      keep: { type: "boolean", default: false },
+      port: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+    },
   });
-  const [command, operand, ...rest] = positionals;
-  if (values.help === true) {
+  if (values.help) {
     console.log(USAGE);
     return 0;
   }
+  const port = values.port === undefined ? undefined : Number(values.port);
+  if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65_536)) {
+    throw new Error(`"${values.port ?? ""}" is not a port number`);
+  }
+  const options: Options = {
+    config: resolve(values.config),
+    foundry: values.foundry,
+    docker: values.docker,
+    keep: values.keep,
+    port,
+  };
+  const [command, operand, ...rest] = positionals;
   if (rest.length === 0) {
+    if (command === "license") {
+      await license(operand, options);
+      return 0;
+    }
+    if (command === "source") {
+      await source(operand ?? "foundry", options);
+      return 0;
+    }
     if (command === "install" && operand !== undefined) {
       install(operand);
       return 0;
     }
-    if (command === "license" && operand !== undefined) {
-      importLicense(store, operand);
-      console.log(`Imported the signature to ${licensePath(store)}`);
-      return 0;
-    }
-    if (command === "test" && operand === undefined) {
-      return test(values.config ?? "foundry.config.ts", passed);
+    if (operand === undefined) {
+      if (command === "test") return test(options, passed);
+      if (command === "up") {
+        await startUp(options);
+        return 0;
+      }
+      if (command === "init") {
+        init(options);
+        return 0;
+      }
     }
   }
   console.error(USAGE);

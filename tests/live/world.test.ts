@@ -28,7 +28,13 @@ test("tests in a file share the world until it is reset", async ({ foundry }) =>
 test("a restart keeps the world", async ({ foundry }) => {
   const before = await foundry.join("Gamemaster");
   await before.evaluate(([scope, key]) => game.settings.set(scope, key, "kept"), KEY);
-  await foundry.restart();
+  const file = `Data/worlds/${foundry.worldId}/note.txt`;
+  expect(await foundry.readData(file)).toBeUndefined();
+  await foundry.restart(async () => {
+    await expect(fetch(foundry.url)).rejects.toThrow("fetch failed");
+    await foundry.writeData(file, "written while stopped");
+  });
+  expect(await foundry.readData(file)).toBe("written while stopped");
   expect(before.isClosed()).toBe(true);
   const after = await foundry.join("Player");
   expect(await after.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("kept");

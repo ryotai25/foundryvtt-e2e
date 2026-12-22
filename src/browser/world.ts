@@ -2,7 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 
 import { type FoundryServer, type ServerOptions, startServer } from "../server/index.ts";
 import { ErrorCollector } from "./errors.ts";
-import { login } from "./login.ts";
+import { login, openPage } from "./login.ts";
 import type { FoundryGlobals } from "./page-globals.ts";
 
 export const GAMEMASTER = "Gamemaster";
@@ -16,8 +16,9 @@ async function asGamemaster<Result>(
   server: FoundryServer,
   work: (page: Page) => Promise<Result>,
 ): Promise<Result> {
-  const page = await login(browser, server, GAMEMASTER, new ErrorCollector());
+  const page = await openPage(browser, server, GAMEMASTER, new ErrorCollector());
   try {
+    await login(page, server, GAMEMASTER);
     return await work(page);
   } finally {
     await page.context().close();

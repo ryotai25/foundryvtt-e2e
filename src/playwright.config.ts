@@ -11,6 +11,8 @@ const file = process.env["FOUNDRY_LIVE_TEST_CONFIG"];
 if (file === undefined) throw new Error("Run Playwright through: foundry-live-test test");
 
 const config = await loadConfig(file);
+const docker = process.env["FOUNDRY_LIVE_TEST_DOCKER"] === "1";
+const version = process.env["FOUNDRY_LIVE_TEST_VERSION"];
 const store = openStore();
 const builds = listBuilds(store);
 const packages = config.packages.map(readPackage);
@@ -27,14 +29,15 @@ export default defineConfig<object, { foundryTarget: FoundryTarget | undefined }
     screenshot: "only-on-failure",
     viewport: { width: 1400, height: 900 },
   },
-  projects: config.foundry.map((version) => {
-    const build = resolveBuild(builds, version);
+  projects: (version === undefined ? config.foundry : [version]).map((wanted) => {
+    const build = resolveBuild(builds, wanted);
     return {
       name: `foundry-${build.version}`,
       use: {
         foundryTarget: {
           build,
-          license: licensePath(store),
+          license: licensePath(store, docker ? "docker" : "direct"),
+          docker,
           packages,
           shareWorld: config.shareWorld,
           language: config.language,

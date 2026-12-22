@@ -1,7 +1,7 @@
 import { type Page, test as base } from "@playwright/test";
 
 import { ErrorCollector } from "./browser/errors.ts";
-import { login } from "./browser/login.ts";
+import { login, openPage, submitJoin } from "./browser/login.ts";
 import {
   assertModulesActive,
   createWorld,
@@ -9,12 +9,20 @@ import {
   GAMEMASTER,
   type Role,
 } from "./browser/world.ts";
-import type { FoundryServer, ServerOptions } from "./server/index.ts";
+import { type FoundryServer, type ServerOptions, WORLD_ID } from "./server/index.ts";
 
 export interface JoinOptions {
   readonly name: string;
   /** The user's role. A user that does not exist yet is created, as a PLAYER by default. */
   readonly role?: Role;
+  /** Log in on this page, keeping its cookies, instead of in a new browser context. */
+  readonly page?: Page;
+}
+
+export interface JoinAttempt {
+  readonly page: Page;
+  /** The HTTP status of the server's answer: 401 when it refuses. */
+  readonly status: number;
 }
 
 export interface Foundry {
@@ -24,10 +32,24 @@ export interface Foundry {
   readonly version: string;
   /** Log a user in, in a browser context of their own. Resolves once Foundry is ready. */
   join(user: string | JoinOptions): Promise<Page>;
+  /**
+   * Send the join form of an existing user and report the answer, without waiting for Foundry to
+   * load. For checking that the server refuses someone.
+   */
+  tryJoin(user: string | Pick<JoinOptions, "name" | "page">): Promise<JoinAttempt>;
+  /** The id of the world. */
+  readonly worldId: string;
+  /** Read a file by its path in the data path, such as "Data/worlds/...". Undefined if missing. */
+  readData(path: string): Promise<string | undefined>;
+  /** Write a file in an existing folder of the data path. */
+  writeData(path: string, text: string): Promise<void>;
   /** Replace the world with a new one. Pages joined before this are closed. */
   reset(): Promise<void>;
-  /** Restart the server on the same world. Pages joined before this are closed. */
-  restart(): Promise<void>;
+  /**
+   * Restart the server on the same world, running `whileStopped` in between. Pages joined before
+   * this are closed.
+   */
+  restart(whileStopped?: () => Promise<void>): Promise<void>;
   /** Accept console errors and page exceptions that match, such as an expected refusal. */
   allowErrors(pattern: string | RegExp): void;
 }
@@ -38,8 +60,17 @@ export interface FoundryTarget extends ServerOptions {
   readonly language: string | undefined;
 }
 
+interface World {
+  readonly server: FoundryServer;
+  readonly file: string;
+  /** Users known to exist. */
+  readonly users: Set<string>;
+  /** Whether the modules were seen to be active. */
+  checked: boolean;
+}
+
 interface WorldHolder {
-  current: { readonly server: FoundryServer; readonly file: string; checked: boolean } | undefined;
+  current: World | undefined;
 }
 
 export const test = base.extend<
@@ -67,59 +98,84 @@ export const test = base.extend<
     let pages: { readonly user: string; readonly page: Page }[] = [];
     let preparing: Promise<void> = Promise.resolve();
 
-    const replaceWorld = async (): Promise<FoundryServer> => {
+    const replaceWorld = async (): Promise<World> => {
       const old = holder.current;
       holder.current = undefined;
       await old?.server.stop();
       const server = await createWorld(browser, target);
-      holder.current = { server, file: testInfo.file, checked: false };
-      return server;
+      const users = new Set([GAMEMASTER]);
+      holder.current = { server, file: testInfo.file, users, checked: false };
+      return holder.current;
     };
-    const reusable =
-      holder.current !== undefined && (target.shareWorld || holder.current.file === testInfo.file);
-    let server = reusable && holder.current ? holder.current.server : await replaceWorld();
+    const { current } = holder;
+    let world =
+      current !== undefined && (target.shareWorld || current.file === testInfo.file)
+        ? current
+        : await replaceWorld();
 
     const closePages = async (): Promise<void> => {
       const open = pages;
       pages = [];
       await Promise.all(open.map(async ({ page }) => page.context().close()));
     };
+    const pageFor = async (name: string, given: Page | undefined): Promise<Page> => {
+      const page = given ?? (await openPage(browser, world.server, name, errors, target.language));
+      pages = [...pages.filter((entry) => entry.page !== page), { user: name, page }];
+      return page;
+    };
+    const prepareUser = async (name: string, role: Role | undefined): Promise<void> => {
+      if (role === undefined && world.users.has(name)) return;
+      // One at a time, so that simultaneous joins do not each log a Gamemaster in.
+      const previous = preparing;
+      preparing = (async () => {
+        await previous.catch(() => undefined);
+        const gamemaster = pages.find(
+          ({ user, page }) =>
+            user === GAMEMASTER && !page.isClosed() && page.url().endsWith("/game"),
+        );
+        await ensureUser(browser, world.server, gamemaster?.page, name, role);
+        world.users.add(name);
+      })();
+      await preparing;
+    };
 
     await use({
       get url() {
-        return server.url;
+        return world.server.url;
       },
       version: target.build.version,
+      worldId: WORLD_ID,
       join: async (user) => {
-        const { name, role } = typeof user === "string" ? { name: user } : user;
-        if (name !== GAMEMASTER) {
-          // One at a time, so that simultaneous joins do not each log a Gamemaster in.
-          const previous = preparing;
-          preparing = (async () => {
-            await previous;
-            const gamemaster = pages.find(({ user: joined, page }) => {
-              return joined === GAMEMASTER && !page.isClosed() && page.url().endsWith("/game");
-            });
-            await ensureUser(browser, server, gamemaster?.page, name, role);
-          })();
-          await preparing;
-        }
-        const page = await login(browser, server, name, errors, target.language);
-        pages.push({ user: name, page });
+        const {
+          name,
+          role,
+          page: given,
+        }: JoinOptions = typeof user === "string" ? { name: user } : user;
+        await prepareUser(name, role);
+        const page = await pageFor(name, given);
+        await login(page, world.server, name);
         // Only once per world: a test may well switch a module off.
-        if (holder.current?.checked === false) {
-          await assertModulesActive(page, server);
-          holder.current.checked = true;
+        if (!world.checked) {
+          await assertModulesActive(page, world.server);
+          world.checked = true;
         }
         return page;
       },
+      tryJoin: async (user) => {
+        const { name, page: given }: JoinOptions = typeof user === "string" ? { name: user } : user;
+        const page = await pageFor(name, given);
+        const response = await submitJoin(page, name);
+        return { page, status: response.status() };
+      },
+      readData: async (path) => world.server.readData(path),
+      writeData: async (path, text) => world.server.writeData(path, text),
       reset: async () => {
         await closePages();
-        server = await replaceWorld();
+        world = await replaceWorld();
       },
-      restart: async () => {
+      restart: async (whileStopped) => {
         await closePages();
-        await server.restart();
+        await world.server.restart(whileStopped);
       },
       allowErrors: (pattern) => {
         errors.allow(pattern);
@@ -128,7 +184,7 @@ export const test = base.extend<
 
     if (testInfo.status !== testInfo.expectedStatus) {
       await testInfo.attach("foundry-server.log", {
-        body: server.log(),
+        body: world.server.log(),
         contentType: "text/plain",
       });
     }

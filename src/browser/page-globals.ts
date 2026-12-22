@@ -22,7 +22,7 @@ export interface FoundryGlobals {
     };
   };
   readonly ui?: {
-    readonly notifications?: {
+    readonly notifications?: null | {
       notify(
         message: unknown,
         ...rest: readonly unknown[]

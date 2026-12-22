@@ -54,28 +54,31 @@ export class ErrorCollector {
     await page.exposeFunction(BINDING, (text: string) => {
       this.notified(text);
     });
+    // As an init script, so that it also covers the page after a reload.
+    await page.addInitScript(reportNotifications, BINDING);
   }
+}
 
-  /** Record the notifications of a page. Call once Foundry is ready. */
-  async watchNotifications(page: Page): Promise<void> {
-    await page.evaluate((binding) => {
-      const scope = globalThis as unknown as FoundryGlobals & Record<string, unknown>;
-      const report = scope[binding] as (text: string) => Promise<void>;
-      const notifications = scope.ui?.notifications;
-      if (notifications === undefined) return;
-      const notify = notifications.notify.bind(notifications);
-      Object.assign(notifications, {
-        notify: (message: unknown, ...rest: readonly unknown[]) => {
-          const notification = notify(message, ...rest);
-          // A notified Error object is a failure, not a message to the user.
-          if (!(message instanceof Error) && typeof notification?.message === "string") {
-            const holder = document.createElement("template");
-            holder.innerHTML = notification.message;
-            void report(holder.content.textContent);
-          }
-          return notification;
-        },
-      });
-    }, BINDING);
-  }
+/** Runs in the page: report every notification that is a message rather than a failure. */
+function reportNotifications(binding: string): void {
+  const scope = globalThis as unknown as FoundryGlobals & Record<string, unknown>;
+  const timer = setInterval(() => {
+    const notifications = scope.ui?.notifications;
+    if (notifications === undefined || notifications === null) return;
+    clearInterval(timer);
+    const report = scope[binding] as (text: string) => Promise<void>;
+    const notify = notifications.notify.bind(notifications);
+    Object.assign(notifications, {
+      notify: (message: unknown, ...rest: readonly unknown[]) => {
+        const notification = notify(message, ...rest);
+        // A notified Error object is a failure, not a message to the user.
+        if (!(message instanceof Error) && typeof notification?.message === "string") {
+          const holder = document.createElement("template");
+          holder.innerHTML = notification.message;
+          void report(holder.content.textContent);
+        }
+        return notification;
+      },
+    });
+  }, 20);
 }

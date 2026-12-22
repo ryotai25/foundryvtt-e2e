@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
-import { linkPackage } from "../../src/server/data-path.ts";
+import { placePackage } from "../../src/server/data-path.ts";
 import { readPackage } from "../../src/server/index.ts";
 
 let root = "";
@@ -36,11 +36,11 @@ const manifest = (value: unknown, kind = "module"): void => {
   writeFileSync(join(source, `${kind}.json`), JSON.stringify(value));
 };
 
-describe("linkPackage", () => {
+describe("placePackage", () => {
   it("copies compendium packs and links everything else", () => {
     manifest({ id: "sample", packs: [{ path: "./packs/items" }] });
     const target = join(root, "target");
-    linkPackage(readPackage(source), target);
+    placePackage(readPackage(source), target, true);
 
     assert.equal(lstatSync(join(target, "src")).isSymbolicLink(), true);
     assert.equal(lstatSync(join(target, "module.json")).isSymbolicLink(), true);

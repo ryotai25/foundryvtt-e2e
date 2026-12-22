@@ -46,3 +46,16 @@ test("users can join in any order, and again after leaving", async ({ foundry })
   await foundry.join("Gamemaster");
   await again.waitForFunction(() => game.users.getName("Gamemaster")?.active === true);
 });
+
+test("a refused login is reported, and a page can join again", async ({ foundry }) => {
+  const gm = await foundry.join("Gamemaster");
+  const player = await foundry.join("Player");
+
+  await gm.evaluate(() => game.users.getName("Player")?.update({ role: 0 }));
+  foundry.allowErrors("status of 401");
+  expect((await foundry.tryJoin({ name: "Player", page: player })).status).toBe(401);
+  expect((await foundry.tryJoin("Player")).status).toBe(401);
+
+  await gm.evaluate(() => game.users.getName("Player")?.update({ role: 1 }));
+  expect(await foundry.join({ name: "Player", page: player })).toBe(player);
+});

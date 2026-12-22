@@ -1,15 +1,17 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 
 import { readJsonObject, requireString } from "../json.ts";
@@ -81,17 +83,48 @@ export function installZip(store: Store, zip: string): Installed {
   }
 }
 
-export function licensePath(store: Store): string {
-  return join(store.root, "license", "direct", "license.json");
+export type LicenseUse = "direct" | "docker";
+
+export function licensePath(store: Store, use: LicenseUse): string {
+  return join(store.root, "license", use, "license.json");
 }
 
-/** Copy a signed license.json into the store. */
-export function importLicense(store: Store, source: string): void {
+/** The host name a signature belongs to, if the file records it. */
+export function readLicenseHost(file: string): string | undefined {
+  const { host } = readJsonObject(file);
+  return typeof host === "string" && host !== "" ? host : undefined;
+}
+
+/**
+ * Copy a signed license.json into the store. One signed on this machine is for direct launch; any
+ * other can be used in Docker, where the container takes on the host name it was signed for.
+ */
+export function importLicense(store: Store, source: string): LicenseUse {
   const license = readJsonObject(source);
   requireString(license, "license", source);
   requireString(license, "signature", source);
-  const target = licensePath(store);
+  const use = readLicenseHost(source) === hostname() ? "direct" : "docker";
+  saveLicense(store, use, readFileSync(source, "utf8"));
+  return use;
+}
+
+export function saveLicense(store: Store, use: LicenseUse, text: string): void {
+  const target = licensePath(store, use);
   mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(source, target);
+  writeFileSync(target, text, { mode: 0o600 });
   chmodSync(target, 0o600);
+}
+
+/** Where `up --keep` keeps its data. Kept per generation, since worlds cannot go back to an older one. */
+export function keptDataPath(store: Store, packageId: string, generation: number): string {
+  return join(store.root, "worlds", packageId, String(generation));
+}
+
+/** Copy the client and common sources of a build, for type reference. */
+export function copySources(build: FoundryBuild, target: string): void {
+  for (const name of ["client", "common"]) {
+    const to = join(target, name);
+    rmSync(to, { recursive: true, force: true });
+    cpSync(join(build.path, name), to, { recursive: true });
+  }
 }

@@ -2,6 +2,8 @@ import { test } from "../../src/index.ts";
 
 test("an error notification is not a failure", async ({ foundry }) => {
   const gm = await foundry.join("Gamemaster");
+  await gm.reload();
+  await gm.waitForFunction(() => game.ready);
   const shown = gm.waitForEvent("console", (message) => message.text().includes("Pick a <target>"));
   await gm.evaluate(() => {
     ui.notifications.error("Pick a &lt;target&gt; first");

@@ -13,8 +13,13 @@ interface Collection<Item> {
 }
 
 declare const game: {
+  readonly ready: boolean;
   readonly user: { readonly role: number };
-  readonly users: Collection<{ readonly id: string; readonly active: boolean }>;
+  readonly users: Collection<{
+    readonly id: string;
+    readonly active: boolean;
+    update(changes: Readonly<Record<string, unknown>>): Promise<unknown>;
+  }>;
   readonly journal: Collection<Entry>;
   readonly scenes: { readonly size: number };
   readonly packs: {

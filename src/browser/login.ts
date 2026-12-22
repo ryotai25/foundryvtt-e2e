@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Page, Response } from "@playwright/test";
 
 import type { FoundryServer } from "../server/index.ts";
 import type { ErrorCollector } from "./errors.ts";
@@ -6,8 +6,8 @@ import type { FoundryGlobals } from "./page-globals.ts";
 
 const LOGIN_TIMEOUT_MS = 30_000;
 
-/** Log in to the world in a browser context of its own, and wait until Foundry is ready. */
-export async function login(
+/** Open an empty page in a browser context of its own, prepared for Foundry. */
+export async function openPage(
   browser: Browser,
   server: FoundryServer,
   user: string,
@@ -15,50 +15,66 @@ export async function login(
   language?: string,
 ): Promise<Page> {
   const context = await browser.newContext({ baseURL: server.url });
-  try {
-    // A new world opens with a tour that covers the screen a few seconds after the first login.
-    await context.addInitScript(() => {
-      const key = "core.tourProgress";
-      if (localStorage.getItem(key) === null) {
-        localStorage.setItem(key, JSON.stringify({ core: { welcome: 0 } }));
+  // A new world opens with a tour that covers the screen a few seconds after the first login.
+  await context.addInitScript(() => {
+    const key = "core.tourProgress";
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify({ core: { welcome: 0 } }));
+    }
+  });
+  if (language !== undefined) {
+    await context.addInitScript((value) => {
+      if (localStorage.getItem("core.language") === null) {
+        localStorage.setItem("core.language", JSON.stringify(value));
       }
-    });
-    if (language !== undefined) {
-      await context.addInitScript((value) => {
-        if (localStorage.getItem("core.language") === null) {
-          localStorage.setItem("core.language", JSON.stringify(value));
-        }
-      }, language);
-    }
-    const page = await context.newPage();
-    await errors.watch(page, user);
+    }, language);
+  }
+  const page = await context.newPage();
+  await errors.watch(page, user);
+  return page;
+}
+
+async function openJoinScreen(page: Page): Promise<void> {
+  try {
     await page.goto("/join");
-
-    // The user field is free text in 14.366 and a select in the other builds.
-    const select = page.locator("select[name=userId], select[name=userid]");
-    const input = page.locator("input[name=username]");
-    await select.or(input).first().waitFor();
-    if ((await select.count()) > 0) {
-      // Foundry disables users it believes are connected, including one that left a moment ago.
-      await select.evaluate((element) => {
-        for (const option of element.querySelectorAll("option")) option.disabled = false;
-      });
-      await select.selectOption({ label: user });
-    } else {
-      await input.fill(user);
-    }
-    await page.locator("button[name=join]").click();
-
-    await waitForReady(page, user, server);
-    await errors.watchNotifications(page);
-    return page;
   } catch (error) {
-    await context.close();
-    throw error;
+    // Foundry sends a user it logs out to the join screen, which can cut in on this navigation.
+    if (!String(error).includes("ERR_ABORTED")) throw error;
+    await page.waitForLoadState();
+    await page.goto("/join");
   }
 }
 
-async function waitForReady(page: Page, user: string, server: FoundryServer): Promise<void> {
+/** Fill in and send the join form. Returns the server's answer, which may be a refusal. */
+export async function submitJoin(page: Page, user: string): Promise<Response> {
+  await openJoinScreen(page);
+  // The user field is free text in 14.366 and a select in the other builds.
+  const select = page.locator("select[name=userId], select[name=userid]");
+  const input = page.locator("input[name=username]");
+  await select.or(input).first().waitFor();
+  if ((await select.count()) > 0) {
+    // Foundry disables users it believes are connected, including one that left a moment ago.
+    await select.evaluate((element) => {
+      for (const option of element.querySelectorAll("option")) option.disabled = false;
+    });
+    await select.selectOption({ label: user });
+  } else {
+    await input.fill(user);
+  }
+  const answer = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" && new URL(response.url()).pathname === "/join",
+  );
+  await page.locator("button[name=join]").click();
+  return answer;
+}
+
+/** Log in on a page from `openPage`, and wait until Foundry is ready. */
+export async function login(page: Page, server: FoundryServer, user: string): Promise<void> {
+  const response = await submitJoin(page, user);
+  if (!response.ok()) {
+    throw new Error(`The server refused to let ${user} join (status ${response.status()})`);
+  }
   try {
     await page.waitForFunction(
       () => (globalThis as unknown as FoundryGlobals).game?.ready === true,
