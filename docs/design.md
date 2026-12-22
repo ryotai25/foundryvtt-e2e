@@ -1,100 +1,100 @@
-# 設計
+# Design
 
-状態: 方針は決定(2026-12-23)。「実装前に確かめること」が済むまで実装しない。名前は仮。
+Status: the approach is settled and the pre-implementation checks are done (2026-12-23). Implementation starts once approved. The name is provisional.
 
-## 目的
+## Purpose
 
-**Foundry VTT のモジュールとシステムを、本物の Foundry で E2E テストする。** 機能を入れるか迷ったら「E2E テストを走らせるのに必要か」で決める。
+**End-to-end testing of Foundry VTT modules and systems against a real Foundry.** When in doubt about a feature, ask whether it is needed to run an E2E test.
 
-| | 位置づけ | 入れるもの | 入れないもの |
+| | Role | In scope | Out of scope |
 |---|---|---|---|
-| E2E テスト | 目的 | ワールドの用意、ログイン、複数ユーザー、エラーの検出 | 検査の中身 |
-| Foundry の管理 | 手段 | 本体の展開、バージョンの選択、起動と停止 | 遊ぶ環境、ワールドの保管、モジュールの更新 |
-| スクリーンショット | 副産物 | 失敗時の自動撮影(Playwright の機能) | 紹介用や見た目の一覧を作る専用機能 |
+| E2E tests | The goal | Preparing worlds, logging in, multiple users, detecting errors | What the tests check |
+| Managing Foundry | A means | Extracting the app, choosing a version, starting and stopping | Environments for play, keeping worlds, updating modules |
+| Screenshots | A by-product | Automatic capture on failure (a Playwright feature) | Dedicated features for promotional shots or visual catalogues |
 
-例外は型参照用ソースの展開(`source`)。テストには要らないが、同じ zip からテストと型のバージョンを揃えられるので持つ。
+The one exception is extracting sources for type reference (`source`). Tests do not need it, but it keeps the types and the tests on the same version, from the same zip.
 
-いまは backstage・bcdice・declutter・force-player-settings・emoklore・regrid が、同じ役割のコードを別々に持っている。最初の 4 つは Chrome の操作(174 行)が 1 行しか違わず、起動と待機もほぼ同じ。
+Today backstage, bcdice, declutter, force-player-settings, emoklore and regrid each carry their own code for this job. In the first four, the Chrome driver (174 lines) differs by a single line, and startup and waiting are nearly identical.
 
-### やらないこと
+### Non-goals
 
-- 本体の再配布と、foundryvtt.com への自動ログイン・ダウンロード。zip は利用者が自分のライセンスで用意する
-- モックを使った単体テスト
-- 翻訳キーや CSS の検査、lint の設定、リリース登録
-- 遊ぶためのサーバーの運用
+- Redistributing Foundry, or logging in to foundryvtt.com and downloading it automatically. Users supply the zip under their own license
+- Unit tests with mocks
+- Checking translation keys or CSS, lint configuration, release registration
+- Running servers for play
 
-## 責任の分け方
+## Division of responsibility
 
-請け負うのは、Foundry 固有で、どのパッケージでも同じになり、間違えやすいこと。
+This tool takes on what is specific to Foundry, the same for every package, and easy to get wrong.
 
-| 場面 | 中身 | 担当 |
+| Area | What it covers | Owner |
 |---|---|---|
-| 本体の用意 | zip の展開、バージョンの選択、ライセンスの署名 | このツール |
-| 環境を作る | 空の data path、`world.json`、空のシステム、対象パッケージの接続と有効化 | このツール(核) |
-| 起動と停止 | 空きポート、ワールドが開いたかの判定、失敗理由の説明、終了時の片付け、Docker との差 | このツール(核) |
-| ログイン | ビルドで変わる入力欄、`game.ready` までの待機、権限別のユーザー作成、同時ログイン | このツール(核) |
-| 異常の検出 | 本物のエラーと、console に流れた通知との区別 | このツール |
-| 操作、待機、比較、撮影、レポート、並列実行 | | Playwright |
-| シートの操作、ルールの検証、テスト用の Actor | | 各 repo |
+| Preparing the app | Extracting the zip, choosing a version, the license signature | This tool |
+| Building the environment | An empty data path, `world.json`, an empty system, linking and enabling the package under test | This tool (core) |
+| Starting and stopping | A free port, telling whether the world opened, explaining failures, cleaning up, differences under Docker | This tool (core) |
+| Logging in | Join fields that vary by build, waiting for `game.ready`, creating users by role, simultaneous logins | This tool (core) |
+| Detecting errors | Telling real errors from notifications echoed to the console | This tool |
+| Actions, waiting, assertions, capture, reports, parallel runs | | Playwright |
+| Driving sheets, checking rules, test Actors | | Each repo |
 
-「シートを開く」「チャットカードを押す」のような画面部品の操作は、最初は持たない。Foundry の更新で壊れやすく、保守の負担が一番増える。2 つ以上の repo で同じものが要ると分かってから足す。
+Helpers for UI parts, such as "open a sheet" or "press a chat card", are left out at first. They break easily when Foundry changes and would add the most maintenance. Add one only once two or more repos turn out to need the same thing.
 
-Playwright の `webServer` はコマンドを実行して URL の応答を待つ機能なので、環境作りとワールドの作り直しは別に要る。
+Playwright's `webServer` runs a command and waits for a URL to respond, so building the environment and recreating worlds are still needed separately.
 
-## 中心になる考え方
+## Central idea
 
-**data path は実行のたびに新しく作り、終わったら捨てる。** 永続させるのは、展開した本体とライセンスの署名だけ。
+**Create the data path afresh for every run and throw it away afterwards.** Only the extracted app and the license signature persist.
 
-- 前回の残りに影響されない。検査が途中で落ちても掃除が要らない
-- バージョンごとにデータを分ける必要がない。v14 で開いたワールドを v13 で開く事故も起きない
-- 同時に何本でも走らせられる。data path のロックもポートも取り合わない
-- 普段遊ぶ環境の data path を指定する欄がないので、壊しようがない
+- Nothing left over from a previous run can interfere, and a test that dies midway needs no cleanup
+- Data need not be separated by version, and a world opened in v14 can never be opened in v13 by accident
+- Any number of runs can go at once, with no contention for the data path lock or the port
+- There is no setting for the data path of the environment used for play, so it cannot be damaged
 
-2026-12-23 に直接起動で確かめた。`Config/license.json` と空のシステムと `world.json` だけを置いた data path で、14.371 を 2 つと 13.351 を 1 つ同時に起動し、どれも `/join` まで到達した(14.371 は 1.7 秒、13.351 は 0.6 秒)。
+Confirmed with direct launch on 2026-12-23. Using data paths that held only `Config/license.json`, an empty system and `world.json`, two copies of 14.371 and one of 13.351 were started at once, and all reached `/join` (1.7 s for 14.371, 0.6 s for 13.351).
 
-使い捨てにしても遅くならない。14.371 の直接起動で、同じ data path を使い回す場合と比べた(中央値、各 3〜4 回)。ワールドの中身はほぼ空。Gamemaster 1 人のログインまで通った。
+Throwing the data path away costs no time. This compares it with reusing one, on 14.371 with direct launch (medians of 3 to 4 runs each). The worlds were almost empty, and one Gamemaster logged in.
 
-| システム | 方式 | 起動 → `/join` | ログイン → `game.ready` |
+| System | Data path | Start → `/join` | Login → `game.ready` |
 |---|---|---|---|
-| 空 | 使い捨て | 1.38 秒 | 2.04 秒 |
-| 空 | 使い回し | 1.39 秒 | 2.04 秒 |
-| dnd5e 5.3.3(132 MB、symlink) | 使い捨て | 1.72 秒 | 1.68 秒 |
-| dnd5e 5.3.3 | 使い回し | 1.72 秒 | 1.66 秒 |
+| Empty | Disposable | 1.38 s | 2.04 s |
+| Empty | Reused | 1.39 s | 2.04 s |
+| dnd5e 5.3.3 (132 MB, symlink) | Disposable | 1.72 s | 1.68 s |
+| dnd5e 5.3.3 | Reused | 1.72 s | 1.66 s |
 
-時間を決めるのは起動の回数で、起動とログインを合わせて 1 回約 3.5 秒かかる。
+What takes time is the number of startups: one startup plus login takes about 3.5 s.
 
-## 先行例から借りるもの
+## Borrowed from prior art
 
-2026-12-23 に各プロジェクトの README と文書を読んだ。
+Based on each project's README and documentation, read on 2026-12-23.
 
-| 先行例 | 借りるもの |
+| Project | What to borrow |
 |---|---|
-| [Playwright](https://playwright.dev/docs/browser-contexts) | 隔離は「後で掃除する」より「まっさらから始める」。準備と後片付けは fixture に持たせる。固定の待ち時間を書かず、条件で待つ |
-| [wdio-obsidian-service](https://github.com/jesse-r-s-hines/wdio-obsidian-service)(Obsidian のプラグイン) | 目的が一番近い。複数バージョンでの実行、普段の環境からの隔離、並列実行。本体の起動とテストの統合を別パッケージに分けている |
-| [@vscode/test-electron](https://github.com/microsoft/vscode-test) と [test-cli](https://github.com/microsoft/vscode-test-cli)(VS Code の拡張) | 起動だけの低い層と、設定ファイルで動かす CLI の 2 段。バージョンは設定で指定する |
-| [@wordpress/env](https://github.com/WordPress/gutenberg/tree/trunk/packages/env) と [e2e-test-utils-playwright](https://github.com/WordPress/gutenberg/tree/trunk/packages/e2e-test-utils-playwright) | 同じ設定のまま、Docker と Docker なしを切り替える。Playwright の `test` を拡張して渡す |
-| [@grafana/plugin-e2e](https://github.com/grafana/plugin-tools/tree/main/packages/plugin-e2e)(Grafana のプラグイン) | 書き味が一番近い。Playwright を拡張し、ログインの fixture と専用の判定を足している。画面部品のモデルは真似しない |
+| [Playwright](https://playwright.dev/docs/browser-contexts) | Isolate by starting clean rather than cleaning up afterwards. Put setup and teardown in fixtures. Wait on conditions, never for fixed times |
+| [wdio-obsidian-service](https://github.com/jesse-r-s-hines/wdio-obsidian-service) (Obsidian plugins) | The closest in purpose. Runs on several versions, isolation from the everyday environment, parallel runs. Launching the app and integrating with tests are separate packages |
+| [@vscode/test-electron](https://github.com/microsoft/vscode-test) and [test-cli](https://github.com/microsoft/vscode-test-cli) (VS Code extensions) | Two layers: a low one that only launches, and a CLI driven by a configuration file. The version is set in the configuration |
+| [@wordpress/env](https://github.com/WordPress/gutenberg/tree/trunk/packages/env) and [e2e-test-utils-playwright](https://github.com/WordPress/gutenberg/tree/trunk/packages/e2e-test-utils-playwright) | Switches between Docker and no Docker under the same configuration. Extends Playwright's `test` |
+| [@grafana/plugin-e2e](https://github.com/grafana/plugin-tools/tree/main/packages/plugin-e2e) (Grafana plugins) | The closest in how tests read. Extends Playwright with login fixtures and its own matchers. Its models of UI parts are not copied |
 
-環境は Obsidian 型、書き方は Grafana 型を目指す。Obsidian のツールは「アプリごと再起動して完全に初期化する」と「データだけ素早く戻す」の 2 つを持つ。
+The aim is Obsidian's kind of environment with Grafana's way of writing tests. The Obsidian tool offers both a full reset that restarts the app and a quick reset of the data alone.
 
-本体を自動でダウンロードする点だけは真似できない。Foundry は有償で、利用者のライセンスが要る。
+Downloading the app automatically is the one thing that cannot be copied: Foundry is paid software and needs the user's license.
 
-### 検査の書き方の目安
+### How to write tests
 
-Playwright は、内部の実装ではなく利用者に見える動作を確かめるよう勧めている。Foundry では次のように分ける。
+Playwright recommends testing behaviour visible to users rather than internals. For Foundry, that divides as follows.
 
-- 画面の動作は、locator で押して、見える結果を確かめる
-- 準備(Actor や設定を作る)は、`evaluate` で Foundry の API を呼ぶ
-- 画面に出ないもの(サーバーの拒否、保存されたデータ)は、`evaluate` で直接確かめてよい
+- For UI behaviour, act through locators and check what becomes visible
+- For setup, such as creating Actors or changing settings, call Foundry's API through `evaluate`
+- What never reaches the screen, such as a refusal by the server or stored data, may be checked directly through `evaluate`
 
-## 使い方の案
+## Proposed usage
 
 ```ts
 // foundry.config.ts
 export default defineConfig({
-  foundry: ["14"],                    // "13" を足すと両方で走る
-  packages: [{ path: "." }],          // module.json / system.json から種類と id を読む
-  // system: 省略すると空のシステムを作る。実物を使うなら { path } で渡す
+  foundry: ["14"],                    // add "13" to run on both; a build such as "14.366" also works
+  packages: [{ path: "." }],          // type and id are read from module.json / system.json
+  // system: omit for an empty system, or pass { path } to use a real one
 });
 ```
 
@@ -112,111 +112,177 @@ test("a player is sent back to the join screen", async ({ foundry }) => {
 });
 ```
 
-| コマンド | すること |
+| Command | What it does |
 |---|---|
-| `install <zip>` | 本体を展開して登録する。同じメジャーの古いビルドは置き換える(`--keep` で残す) |
-| `license` | 署名を用意する。既存の `license.json` を取り込むか、起動してブラウザで EULA に同意してもらう |
-| `test` | 検証を走らせる |
-| `up` | テストと同じ環境を起動し、手で開いて調べる。既定は使い捨てで、`--keep` のときだけデータを残す |
-| `source [dir]` | 型参照用に `client/` と `common/` を展開する |
-| `init` | 設定ファイルと最初の検査 1 本を作る |
+| `install <zip>` | Extracts and registers the app. Builds sit side by side; installing one never removes another |
+| `license` | Prepares the signature: imports an existing `license.json`, or starts Foundry so the user can accept the EULA in a browser |
+| `test` | Runs the tests |
+| `up` | Starts the same environment as the tests, to open and inspect by hand. Disposable by default; data is kept only with `--keep` |
+| `source [dir]` | Extracts `client/` and `common/` for type reference |
+| `init` | Creates a configuration file and a first test |
 
-## 構成
+## Structure
 
-| 層 | 受け持ち | 依存 |
+| Layer | Responsibility | Depends on |
 |---|---|---|
-| store | 本体と署名の置き場、バージョンの解決(`"14"` → 14.371)、ソースの展開 | なし |
-| server | 使い捨て data path の作成、起動、待機、停止、再起動。起動方法は 2 つ | store |
-| browser | ログイン、複数ユーザー、エラーの収集 | server |
+| store | Where apps and signatures live, resolving versions (`"14"` → 14.371), extracting sources | Nothing |
+| server | Creating disposable data paths, starting, waiting, stopping, restarting. Two launch methods | store |
+| browser | Logging in, multiple users, collecting errors | server |
 
-store と server はブラウザに依存させない。emoklore のように検査を大量に持つ repo が、起動だけを使えるようにするため。
+store and server do not depend on a browser, so that a repo with a large body of tests, such as emoklore, can use startup alone.
 
-### 起動方法
+### Launch methods
 
-| | 直接起動(既定) | Docker |
+| | Direct (default) | Docker |
 |---|---|---|
-| 要るもの | Node | Docker と `felddy/foundryvtt` |
-| 向く場面 | 普段の検証 | 本体が求める Node を手元に入れたくない、Linux で確かめたい |
-| 本体の渡し方 | 展開済みのもの | zip をキャッシュとして渡す |
-| 署名 | そのマシンのホスト名 | コンテナのホスト名を固定し、全 repo で 1 つを共有する |
+| Requires | Node | Docker and `felddy/foundryvtt` |
+| Suited to | Everyday testing | Avoiding a local install of the Node that Foundry wants; checking on Linux |
+| How the app is supplied | Already extracted | The zip, as a cache |
+| Signature | The machine's host name | A fixed container host name, with one signature shared by every repo |
 
-署名はホスト名に結びつく。いまは repo ごとに `hostname` が違うため、そのたびに EULA の同意が要る。固定すれば 1 回で済む。
+The signature is tied to the host name. Each repo currently sets a different `hostname`, so each needs its own EULA acceptance. With a fixed name, once is enough.
 
-Docker は必須にしない(`--docker` で切り替え)。少し試すだけの人に導入を求めることになり、Mac では VM が常駐し、新しい Foundry を試すのにイメージの更新を待つことになるため。一方で Node を揃えられ、Linux で確かめられるので、最初のリリースまでには対応する。
+Docker is optional (`--docker` switches to it). Requiring it would ask people who only want a quick try to install it, keep a VM running on a Mac, and mean waiting for an image update before trying a new Foundry. It does give a consistent Node and a check on Linux, so it is supported by the first release.
 
-直接起動では、手元の Node が本体の要求より古ければ警告する。14.371 は 24.22.3 以上を求めるが、24.18.1 でも上の測定は通った。
+With direct launch, warn if the local Node is older than Foundry requires. 14.371 asks for 24.22.3 or later, though the measurements above also worked on 24.18.1.
 
-どちらでも同じ検査が通ることを条件にする。Docker は共有フォルダ越しだとファイルの変更通知が届かないので、`up` ではポーリングに切り替える(regrid の `use-polling.cjs` と同じ方法)。
+The same tests must pass either way. File change notifications do not cross Docker's shared folders, so `up` switches to polling there (the same approach as regrid's `use-polling.cjs`).
 
-### 置き場所
+Conditions found for Docker (14.371 with `felddy/foundryvtt:14.371.0` on colima):
+
+- A signature works with a different data path as long as the container's host name is the same. With another host name, Foundry falls back to `/license`
+- colima shares only the home directory, so the OS temporary directory cannot be mounted. Copy the data path into the container with `docker cp`, owned by uid 1000 and without macOS extended attributes
+- The container does not start unless the zip cache is writable
+- `--noipdiscovery` cannot be passed through an environment variable, so replace the container's command to pass it
+- Publish the port on `127.0.0.1` only
+
+### Readiness and safety
+
+- **Always pass `--noipdiscovery`.** Foundry starts serving `/join` while it is still asking an external API for its own IP address. Logging in during that time throws an exception on the server, and the page never reaches `game.ready`. Logging in right after startup succeeded 0 times out of 3 without the flag and 3 out of 3 with it, on both v13 and v14
+- **Always turn UPnP off** (`--noupnp` and `options.json`). It is on by default and tries to open a port on the router
+- **Listen on `127.0.0.1` only.** Foundry listens on every interface by default, and no setting to change that was found. Replacing `net.Server.prototype.listen` through `--require` restricts it on both v13 and v14, and logging in still works
+
+### Locations
 
 ```
 ~/.local/share/foundry-live-test/
-├── app/14.371/          展開した本体
+├── app/14.371/             extracted app
 ├── app/13.351/
-├── license/             署名(直接起動用と Docker 用)
-└── worlds/<パッケージ id>/  `up --keep` で残すデータ
+├── license/                signatures (one for direct launch, one for Docker)
+└── worlds/<package id>/    data kept by `up --keep`
 ```
 
-使い捨ての data path は OS の一時領域に作る。zip は `install` が読むだけで、既定では `~/.cache/foundry/` を探す。
+`install` removes `com.apple.quarantine` from the files it extracts. Both `unzip` and `ditto` carry the attribute over from a zip downloaded by a browser, and macOS then refuses to load LevelDB's native module (`classic-level.node`, ad-hoc signed). It loads once the attribute is gone. Remove it only inside the folder this tool extracted.
 
-型参照用のソースは各 repo の `foundry/` に展開し、git からは除外する。本体は再配布できない。`source` は、展開先が git の除外対象でなければ止まる。
+Disposable data paths go in the OS temporary directory. Only `install` reads the zip, looking in `~/.cache/foundry/` by default.
 
-### 検証するパッケージの渡し方
+Sources for type reference are extracted to `foundry/` in each repo and ignored by git, because Foundry may not be redistributed. `source` stops if the destination is not ignored by git.
 
-直接起動では symlink を張り、Docker ではマウントする。リポジトリは一時領域の外なので、symlink がループしない。
+### Supplying the package under test
 
-コンペンディウム(LevelDB)を持つパッケージは、複数のサーバーが同じファイルを開くと衝突するおそれがある。その場合だけコピーにする案を、実装前に確かめる。
+Direct launch uses symlinks; Docker uses mounts. The repo lies outside the temporary directory, so the symlinks cannot loop.
 
-### ログイン
+**Compendium packs (LevelDB) are always copied.** The package folder is a real directory whose top-level entries are symlinks, except for the packs, which are copies.
 
-- ユーザー欄は 14.366 が自由入力、14.370 が選択式と、ビルドで変わる。両方を受ける
-- 1 人ごとにブラウザのコンテキストを分ける。セッションが Cookie に結びつくため
-- `game.ready` まで待って返す
-- ページの例外と `console.error` を集め、検査の終わりに残っていれば失敗にする。`ui.notifications.error()` も console に流れるので、通知で説明がつくものは除く(emoklore と同じ)
+When a copy of emoklore was symlinked as a whole folder and opened by two servers, the second could not get the lock and ran a repair on files the first was using. `MANIFEST` was rebuilt and the original files were moved to `lost/`. With only the packs copied, both servers read every document and the originals did not change.
 
-## バージョンの方針
+Copying only the packs has not been tried under Docker yet.
 
-- 最新メジャーの最新ビルドを保証する。1 つ前のメジャーは動く範囲で保つ
-- それより古い本体も `install` はできる。動かなくても直す約束はしない
-- 自動テストに本物の本体は使えない(公開 CI に置けない)。リリース前に手元で v13 と v14 を通す
+### Logging in
 
-## 作者個人への依存を小さくする
+- The user field varies by build: free text in 14.366, a select in 14.370. Handle both
+- Each user gets a separate browser context, because the session is tied to a cookie
+- Return only after `game.ready`
+- Suppress the welcome tour of a new world (`core.welcome`). A few seconds after login it covers the whole screen and blocks clicks. Setting `core.tourProgress` in localStorage to `{"core":{"welcome":0}}` before the page opens prevents both the tour and the default scene it creates
+- A new world starts with two introductory chat messages, so tests must not assume a message count
+- Collect page exceptions and `console.error`, and fail the test if any remain at the end. `ui.notifications.error()` also goes to the console, so exclude whatever a notification accounts for (as emoklore does). Actions the server refuses for lack of permission appear in `console.error` too, so tests need a way to allow a refusal they expect
 
-- 検証するパッケージの配布物には入らない。`devDependencies` だけ
-- 各 repo では `tests/live/` を独立した `package.json` にし、通常の CI とリリースはこのツールなしで通す
-- 独自の書き方を増やさない。検査は一般的なテストの書き方のままにし、このツールをやめても検査の大半が残るようにする
+## Language and static checks
 
-## 決めたこと(2026-12-23)
+Code, comments, messages and documentation are in English.
 
-### ブラウザの操作は Playwright Test に載せる
+The tool is written in TypeScript. During development Node runs the `.ts` files directly; the npm package contains JavaScript and type declarations built with `tsc`, because Node does not run `.ts` files inside `node_modules`.
 
-自前の CDP(いまの `cdp.ts`)は依存がなく、既存の検査をほぼそのまま移せる。それでも Playwright にするのは、失敗時の記録と自動の待機が付き、知っている人が多く、このツールが持つコードが減るため。代わりに依存ゼロは諦め、既存の検査は書き換える(`evaluate` に渡せる引数は 1 つ)。
+Static checks are in place from the first commit and are not loosened later. The type settings start from those of backstage and declutter.
 
-### ワールドは共有を基本にし、必要なところで作り直す
+| | What |
+|---|---|
+| Types | `strict`, plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature` and others. `skipLibCheck` is off |
+| Lint | oxlint with `oxlint-tsgolint` for rules that use types. `any` and unawaited promises are errors, and warnings count as failures |
+| Format | oxfmt with its defaults (100 columns). Markdown is excluded, because padding table columns makes a one-line edit touch the whole table |
+| Layer boundaries | Importing Playwright or browser from store or server is an error |
+| Outside values | `package.json`, `world.json` and configuration files are received as `unknown` and validated before use |
+| Running | `npm run check` covers types, lint, format, unit tests and the build. Public CI runs the same command; it needs no real Foundry |
 
-- ブラウザのコンテキストは検査ごとに新しくする
-- ワールドはテストファイルごとに新しくする。検査の多い repo 向けに、複数のファイルで共有する設定を持つ
-- 検査の途中で初期化したいときは `foundry.reset()` で作り直す
+TypeScript is version 7. ESLint is not used, because typescript-eslint 8.77 supports only up to version 6. oxlint 1.99 was confirmed to catch `any` leaking in, unawaited promises, pointless conditions and imports across layers. Biome is not used, because its check for unawaited promises is still experimental. Formatting uses oxfmt, from the same project as oxlint. It is still in beta (0.84) and an update may change its output, so pin its version and update it in a commit of its own.
 
-Playwright の worker の fixture は複数のファイルで使い回されるので、ファイルが変わったら作り直す処理が要る。
+### Node
 
-## まだ決めていないこと
+Node 24 and 26 are supported. `engines` follows what 14.371 declares, `>=24.22.3 <25 || >=26.13.1 <27`, and development uses 24.
 
-名前。公開する前に決める。`foundry-live-test`、`fvtt-live`、`playwright-foundryvtt` は npm で未使用(2026-12-23)。Foundry という名前は Ethereum の開発ツールと重なるので、`fvtt` か `foundryvtt` を含むほうが探しやすい。
+| Foundry | Declared Node | 22.24.0 | 24.18.1 | 26.14.0 |
+|---|---|---|---|---|
+| 13.351 | `>=20.18.0 <23` | Passes | Passes | Passes |
+| 14.371 | `>=24.22.3 <25`, `>=26.13.1 <27` | Does not start | Passes | Passes |
 
-## 実装前に確かめること
+"Passes" means the check from logging in four users to acting through the UI succeeded. Running v13 on 24 or later is outside its declared range, so the tool warns but does not stop.
 
-1. 使い捨ての data path で、複数ユーザーの同時ログインと操作が通るか(1 人のログインは確認済み)
-2. Docker で、ホスト名を固定した署名を別の data path に使い回せるか(同じ data path の写しでは 2026-11-24 に確認済み)
-3. コンペンディウムを持つパッケージを、symlink のまま 2 つのサーバーで開けるか
-4. 1 つのライセンスで検証用サーバーを同時に複数動かすことが、利用規約の範囲か。だめなら直列を既定にする
-5. Safari で落とした zip から展開した本体が、Gatekeeper に止められないか
+## Supported Foundry versions
 
-## 進め方
+- Supported: the final v13 build (13.351) and each stable v14 build. v12 and earlier, earlier v13 builds, and development builds are not
+- `install` warns about an unsupported build. It does not refuse it, but problems there will not be fixed
+- The same code passed from logging in four users to acting through the UI on 13.351, 14.366, 14.370 and 14.371 (2026-12-23). The only difference was the user field: free text in 14.366, a select in the others
+- When v15 comes out, decide the range again
+- Automated tests cannot use the real Foundry, which may not be placed in public CI. Before a release, run 13.351 and every v14 build at hand locally
 
-1. 上の「確かめること」を終え、結果をこの文書に反映する
-2. 直接起動、使い捨てワールド、ログインを作り、backstage と declutter の検証を載せる。いまと同じ結果で通ることを完成条件にする
-3. `source` と Docker を足し、regrid と emoklore で使う
-4. 残りの repo に広げ、`~/FoundryVTT` への参照をなくす
-5. 公開するかを決める
+## Limiting dependence on one author
+
+- Nothing from this tool goes into the packages it tests. It is only a `devDependency`
+- In each repo, `tests/live/` has its own `package.json`, so regular CI and releases work without this tool
+- Do not invent ways of writing tests. Keep them in ordinary style, so that most would survive dropping this tool
+
+## Decisions (2026-12-23)
+
+### Browser control uses Playwright Test
+
+A CDP driver of our own (today's `cdp.ts`) has no dependencies, and existing tests could move over almost unchanged. Playwright is chosen anyway: it brings failure traces and automatic waiting, many people know it, and this tool carries less code. In exchange, zero dependencies is given up and existing tests are rewritten (`evaluate` takes a single argument).
+
+### Worlds are shared by default and recreated where needed
+
+- Every test gets new browser contexts
+- Every test file gets a new world. Repos with many tests can opt to share one across files
+- To start over in the middle of a test, recreate the world with `foundry.reset()`
+
+Playwright's worker fixtures are reused across files, so the world has to be recreated when the file changes.
+
+## Still open
+
+The name, to be settled before publishing. `foundry-live-test`, `fvtt-live` and `playwright-foundryvtt` are unused on npm (2026-12-23). "Foundry" is also the name of an Ethereum development tool, so a name containing `fvtt` or `foundryvtt` is easier to find.
+
+## Checked before implementation (2026-12-23)
+
+| | Result |
+|---|---|
+| 1. Multiple users | Works. On 14.371, 13.351 and 14.371 under Docker: four simultaneous logins, syncing of simultaneous writes, refusal by permission, and creation through the UI. Requires `--noipdiscovery` and suppressing the tour |
+| 2. Signature under Docker | Reusable with another data path if the host name is fixed |
+| 3. Compendium packs | Cannot be shared by symlink. Copy the packs only |
+| 4. Terms of use | As we read them, servers need not run one at a time (see below) |
+| 5. Gatekeeper | Blocks the app. `install` removes the quarantine attribute |
+
+### Terms of use
+
+The [EULA](https://foundryvtt.com/article/license/) allows several installations, and limits those accessible to anyone but the license owner to one at a time.
+
+> only one hosted instance of the software may be accessible to users other than the license owner at any given time
+
+The [FAQ](https://foundryvtt.com/article/faq/) also gives a private server for module development as an accepted use of the same license, provided that other people cannot get past the login screen. Listening on `127.0.0.1` only satisfies that.
+
+Neither mentions automated tests or CI. This is our reading of the text, not something confirmed with Foundry.
+
+## Plan
+
+1. Finish the pre-implementation checks and record the results here (done)
+2. Build direct launch, disposable worlds and login, then move the live tests of backstage and declutter onto them. Done when they pass with the same results as today
+3. Add `source` and Docker, and use them in regrid and emoklore
+4. Extend to the remaining repos and remove every reference to `~/FoundryVTT`
+5. Decide whether to publish
