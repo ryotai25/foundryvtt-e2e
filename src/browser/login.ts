@@ -5,6 +5,7 @@ import type { ErrorCollector } from "./errors.ts";
 import type { FoundryGlobals } from "./page-globals.ts";
 
 const LOGIN_TIMEOUT_MS = 30_000;
+const NAVIGATION_TIMEOUT_MS = 5000;
 
 /** Open an empty page in a browser context of its own, prepared for Foundry. */
 export async function openPage(
@@ -17,6 +18,8 @@ export async function openPage(
   const context = await browser.newContext({ baseURL: server.url });
   // A new world opens with a tour that covers the screen a few seconds after the first login.
   await context.addInitScript(() => {
+    // The page starts out blank, and a blank page has no storage.
+    if (location.protocol === "about:") return;
     const key = "core.tourProgress";
     if (localStorage.getItem(key) === null) {
       localStorage.setItem(key, JSON.stringify({ core: { welcome: 0 } }));
@@ -24,22 +27,25 @@ export async function openPage(
   });
   if (language !== undefined) {
     await context.addInitScript((value) => {
+      if (location.protocol === "about:") return;
       if (localStorage.getItem("core.language") === null) {
         localStorage.setItem("core.language", JSON.stringify(value));
       }
     }, language);
   }
-  const page = await context.newPage();
-  await errors.watch(page, user);
-  return page;
+  await errors.watch(context, user);
+  return context.newPage();
 }
 
+/**
+ * Foundry sends a user it logs out to the join screen by itself. When that coincides with this
+ * navigation, Chrome either aborts this one or never reports its end, so it is tried again.
+ */
 async function openJoinScreen(page: Page): Promise<void> {
   try {
-    await page.goto("/join");
+    await page.goto("/join", { timeout: NAVIGATION_TIMEOUT_MS });
   } catch (error) {
-    // Foundry sends a user it logs out to the join screen, which can cut in on this navigation.
-    if (!String(error).includes("ERR_ABORTED")) throw error;
+    if (!/ERR_ABORTED|Timeout/.test(String(error)) || page.isClosed()) throw error;
     await page.waitForLoadState();
     await page.goto("/join");
   }
@@ -57,6 +63,10 @@ export async function submitJoin(page: Page, user: string): Promise<Response> {
     await select.evaluate((element) => {
       for (const option of element.querySelectorAll("option")) option.disabled = false;
     });
+    const names = await select.locator("option").allTextContents();
+    if (!names.some((name) => name.trim() === user)) {
+      throw new Error(`The world has no user named ${user}`);
+    }
     await select.selectOption({ label: user });
   } else {
     await input.fill(user);
@@ -75,6 +85,10 @@ export async function login(page: Page, server: FoundryServer, user: string): Pr
   if (!response.ok()) {
     throw new Error(`The server refused to let ${user} join (status ${response.status()})`);
   }
+  await waitForReady(page, user, server);
+}
+
+export async function waitForReady(page: Page, user: string, server: FoundryServer): Promise<void> {
   try {
     await page.waitForFunction(
       () => (globalThis as unknown as FoundryGlobals).game?.ready === true,

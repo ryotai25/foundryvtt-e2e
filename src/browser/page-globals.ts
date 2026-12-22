@@ -18,6 +18,7 @@ export interface FoundryGlobals {
       };
     };
     readonly settings: {
+      get(namespace: string, key: string): unknown;
       set(namespace: string, key: string, value: unknown): Promise<unknown>;
     };
   };

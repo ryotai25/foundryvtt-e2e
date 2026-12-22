@@ -8,6 +8,8 @@
  */
 import { Server } from "node:net";
 
+const LISTENING = "foundry-live-test: listening";
+
 const host = process.env["FOUNDRY_LIVE_TEST_LISTEN"] ?? "127.0.0.1";
 
 // oxlint-disable-next-line typescript/unbound-method -- called below with the right receiver
@@ -19,6 +21,10 @@ Server.prototype.listen = function (this: Server, ...args: unknown[]): Server {
     throw new TypeError("foundry-live-test: Foundry listened in an unexpected way");
   }
   const callback = args.find((arg) => typeof arg === "function");
+  this.once("listening", () => {
+    // Tells the parent that whatever answers on this port from now on is this process.
+    console.log(LISTENING);
+  });
   Reflect.apply(listen, this, [{ port, host }, callback]);
   return this;
 };

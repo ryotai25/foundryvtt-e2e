@@ -1,65 +1,84 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import type { FoundryGlobals } from "./page-globals.ts";
 
 const BINDING = "__foundryLiveTestNotified";
 
+interface Problem {
+  readonly user: string;
+  /** Tells pages apart. Any object will do. */
+  readonly page: object | null;
+  readonly text: string;
+}
+
 /**
  * Collects what went wrong in the pages of one test.
  *
  * Foundry also prints every notification to the console, so `ui.notifications.error("...")` looks
- * like a console error. An error whose whole text is a notification the page showed is left out.
+ * like a console error. Each error notification accounts for one console error with exactly its
+ * text on the same page.
  */
 export class ErrorCollector {
-  readonly #errors: { readonly user: string; readonly text: string }[] = [];
-  readonly #notified = new Set<string>();
+  readonly #problems: Problem[] = [];
+  readonly #notified: Omit<Problem, "user">[] = [];
   readonly #allowed: (string | RegExp)[] = [];
 
   allow(pattern: string | RegExp): void {
     this.#allowed.push(pattern);
   }
 
-  add(user: string, text: string): void {
-    this.#errors.push({ user, text });
+  add(problem: Problem): void {
+    this.#problems.push(problem);
   }
 
-  notified(text: string): void {
-    this.#notified.add(text.trim());
+  notified(page: object | null, text: string): void {
+    this.#notified.push({ page, text: text.trim() });
   }
 
   remaining(): string[] {
-    return this.#errors
-      .filter(
-        ({ text }) =>
-          !this.#notified.has(text.trim()) &&
-          !this.#allowed.some((pattern) =>
-            typeof pattern === "string" ? text.includes(pattern) : text.search(pattern) !== -1,
-          ),
-      )
+    const notified = [...this.#notified];
+    return this.#problems
+      .filter(({ page, text }) => {
+        const index = notified.findIndex(
+          (entry) => entry.page === page && entry.text === text.trim(),
+        );
+        if (index !== -1) notified.splice(index, 1);
+        return index === -1 && !this.#isAllowed(text);
+      })
       .map(({ user, text }) => `[${user}] ${text}`);
   }
 
-  /** Start listening to a page. Call before it navigates anywhere. */
-  async watch(page: Page, user: string): Promise<void> {
-    page.on("pageerror", (error) => {
-      this.add(user, error.stack ?? error.message);
+  #isAllowed(text: string): boolean {
+    return this.#allowed.some((pattern) =>
+      typeof pattern === "string" ? text.includes(pattern) : text.search(pattern) !== -1,
+    );
+  }
+
+  /** Listen to every page of a context, including any that open later. */
+  async watch(context: BrowserContext, user: string): Promise<void> {
+    context.on("weberror", (webError) => {
+      const thrown = webError.error();
+      const { message, stack = "" } = thrown;
+      // The stack is empty when something other than an Error was thrown.
+      const text = stack.includes(message) ? stack : `${message}\n${stack}`.trim();
+      this.add({ user, page: webError.page(), text });
     });
-    page.on("console", (message) => {
+    context.on("console", (message) => {
       if (message.type() !== "error") return;
       const { url } = message.location();
       // Chrome reports a failed request without saying which one.
       const failedRequest = message.text().startsWith("Failed to load resource");
-      this.add(user, failedRequest ? `${message.text()} ${url}` : message.text());
+      const text = failedRequest ? `${message.text()} ${url}` : message.text();
+      this.add({ user, page: message.page(), text });
     });
-    await page.exposeFunction(BINDING, (text: string) => {
-      this.notified(text);
+    await context.exposeBinding(BINDING, ({ page }: { page: Page }, text: string) => {
+      this.notified(page, text);
     });
-    // As an init script, so that it also covers the page after a reload.
-    await page.addInitScript(reportNotifications, BINDING);
+    await context.addInitScript(reportNotifications, BINDING);
   }
 }
 
-/** Runs in the page: report every notification that is a message rather than a failure. */
+/** Runs in the page: report every error notification that is a message rather than a failure. */
 function reportNotifications(binding: string): void {
   const scope = globalThis as unknown as FoundryGlobals & Record<string, unknown>;
   const timer = setInterval(() => {
@@ -69,10 +88,11 @@ function reportNotifications(binding: string): void {
     const report = scope[binding] as (text: string) => Promise<void>;
     const notify = notifications.notify.bind(notifications);
     Object.assign(notifications, {
-      notify: (message: unknown, ...rest: readonly unknown[]) => {
-        const notification = notify(message, ...rest);
+      notify: (message: unknown, type?: unknown, options?: { readonly console?: boolean }) => {
+        const notification = notify(message, type, options);
         // A notified Error object is a failure, not a message to the user.
-        if (!(message instanceof Error) && typeof notification?.message === "string") {
+        const isMessage = type === "error" && !(message instanceof Error);
+        if (isMessage && options?.console !== false && typeof notification?.message === "string") {
           const holder = document.createElement("template");
           holder.innerHTML = notification.message;
           void report(holder.content.textContent);

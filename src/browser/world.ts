@@ -2,7 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 
 import { type FoundryServer, type ServerOptions, startServer } from "../server/index.ts";
 import { ErrorCollector } from "./errors.ts";
-import { login, openPage } from "./login.ts";
+import { login, openPage, waitForReady } from "./login.ts";
 import type { FoundryGlobals } from "./page-globals.ts";
 
 export const GAMEMASTER = "Gamemaster";
@@ -14,9 +14,10 @@ export type Role = keyof typeof ROLES;
 async function asGamemaster<Result>(
   browser: Browser,
   server: FoundryServer,
+  errors: ErrorCollector,
   work: (page: Page) => Promise<Result>,
 ): Promise<Result> {
-  const page = await openPage(browser, server, GAMEMASTER, new ErrorCollector());
+  const page = await openPage(browser, server, GAMEMASTER, errors);
   try {
     await login(page, server, GAMEMASTER);
     return await work(page);
@@ -29,18 +30,23 @@ async function asGamemaster<Result>(
 export async function createWorld(
   browser: Browser,
   options: ServerOptions,
+  errors = new ErrorCollector(),
 ): Promise<FoundryServer> {
   const server = await startServer(options);
   const modules = server.packages.filter(({ kind }) => kind === "module").map(({ id }) => id);
   if (modules.length === 0) return server;
   try {
-    const unknown = await asGamemaster(browser, server, (page) =>
+    const unknown = await asGamemaster(browser, server, errors, (page) =>
       page.evaluate(async (ids) => {
         const { game } = globalThis as unknown as FoundryGlobals;
         const missing = ids.filter((id) => game?.modules.get(id) === undefined);
         const enabled = Object.fromEntries(ids.map((id) => [id, true]));
         if (missing.length === 0) {
-          await game?.settings.set("core", "moduleConfiguration", enabled);
+          const current = game?.settings.get("core", "moduleConfiguration");
+          await game?.settings.set("core", "moduleConfiguration", {
+            ...(typeof current === "object" ? current : {}),
+            ...enabled,
+          });
         }
         return missing;
       }, modules),
@@ -65,17 +71,21 @@ export async function createWorld(
 export async function ensureUser(
   browser: Browser,
   server: FoundryServer,
+  errors: ErrorCollector,
   gamemaster: Page | undefined,
   name: string,
   role: Role | undefined,
 ): Promise<void> {
   const work = async (page: Page): Promise<void> => {
+    // The page may still be loading, when the Gamemaster is joining at the same time.
+    await waitForReady(page, GAMEMASTER, server);
     await page.evaluate(
       async ({ userName, wanted, fallback }) => {
         const users = (globalThis as unknown as FoundryGlobals).game?.users;
-        const existing = users?.getName(userName);
+        if (users === undefined) throw new Error("Foundry has no users");
+        const existing = users.getName(userName);
         if (existing === undefined) {
-          await users?.documentClass.create({ name: userName, role: wanted ?? fallback });
+          await users.documentClass.create({ name: userName, role: wanted ?? fallback });
         } else if (wanted !== undefined && existing.role !== wanted) {
           await existing.update({ role: wanted });
         }
@@ -87,7 +97,7 @@ export async function ensureUser(
       },
     );
   };
-  await (gamemaster === undefined ? asGamemaster(browser, server, work) : work(gamemaster));
+  await (gamemaster === undefined ? asGamemaster(browser, server, errors, work) : work(gamemaster));
 }
 
 /** Fail if a module is enabled but Foundry left it inactive, for example over a missing dependency. */

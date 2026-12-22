@@ -21,6 +21,7 @@ import {
   openStore,
   resolveBuild,
   saveLicense,
+  SOURCE_FOLDERS,
 } from "./store/index.ts";
 import { up } from "./up.ts";
 
@@ -168,11 +169,13 @@ async function startUp(options: Options): Promise<void> {
 async function source(folder: string, options: Options): Promise<void> {
   const target = resolve(folder);
   // Foundry may not be redistributed, so its sources must never end up in a commit.
-  const { status } = spawnSync("git", ["check-ignore", "--quiet", join(target, "client")], {
-    cwd: existsSync(target) ? target : process.cwd(),
-  });
-  if (status !== 0) {
-    throw new Error(`${target} is not ignored by git. Add it to .gitignore first.`);
+  for (const name of SOURCE_FOLDERS) {
+    const { status } = spawnSync("git", ["check-ignore", "--quiet", join(target, name)], {
+      cwd: existsSync(target) ? target : process.cwd(),
+    });
+    if (status !== 0) {
+      throw new Error(`${join(target, name)} is not ignored by git. Add it to .gitignore first.`);
+    }
   }
   const build = await chooseBuild(options);
   copySources(build, target);

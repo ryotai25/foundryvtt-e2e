@@ -120,11 +120,29 @@ export function keptDataPath(store: Store, packageId: string, generation: number
   return join(store.root, "worlds", packageId, String(generation));
 }
 
-/** Copy the client and common sources of a build, for type reference. */
+/** The folders of a build that `copySources` copies. */
+export const SOURCE_FOLDERS = ["client", "common"] as const;
+
+const SOURCE_MARKER = ".foundry-live-test";
+
+/**
+ * Copy the client and common sources of a build, for type reference. Replaces only folders that an
+ * earlier call created.
+ */
 export function copySources(build: FoundryBuild, target: string): void {
-  for (const name of ["client", "common"]) {
-    const to = join(target, name);
+  const folders = SOURCE_FOLDERS.map((name) => ({
+    from: join(build.path, name),
+    to: join(target, name),
+  }));
+  const foreign = folders.find(({ to }) => existsSync(to) && !existsSync(join(to, SOURCE_MARKER)));
+  if (foreign !== undefined) {
+    throw new Error(
+      `${foreign.to} was not created by this tool. Move it away or name another folder.`,
+    );
+  }
+  for (const { from, to } of folders) {
     rmSync(to, { recursive: true, force: true });
-    cpSync(join(build.path, name), to, { recursive: true });
+    cpSync(from, to, { recursive: true });
+    writeFileSync(join(to, SOURCE_MARKER), `Foundry ${build.version}\n`);
   }
 }

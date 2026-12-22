@@ -1,13 +1,13 @@
 import { once } from "node:events";
 import { existsSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { isAbsolute, normalize, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 
 import { type FoundryBuild, readLicenseHost } from "../store/index.ts";
-import { fillDataPath, makeTemporaryFolder, WORLD_ID } from "./data-path.ts";
+import { claimDataPath, fillDataPath, makeTemporaryFolder, WORLD_ID } from "./data-path.ts";
 import { directLauncher } from "./direct.ts";
 import { dockerLauncher } from "./docker.ts";
 import type { Launcher } from "./launcher.ts";
@@ -16,6 +16,8 @@ import type { PackageSource } from "./package-source.ts";
 /** The host name of containers, when no signature decides it. */
 const DOCKER_HOST_NAME = "foundry-live-test";
 const POLL_MS = 50;
+/** Printed by the preload script. */
+const LISTENING = "foundry-live-test: listening";
 
 export interface ServerOptions {
   readonly build: FoundryBuild;
@@ -39,6 +41,8 @@ export interface FoundryServer {
   readonly packages: readonly PackageSource[];
   /** Everything the server has printed so far. */
   log(): string;
+  /** Why the server is no longer running, or undefined while it is. */
+  exitReason(): string | undefined;
   /** Stop the server and start it again on the same data and address. */
   restart(whileStopped?: () => Promise<void>): Promise<void>;
   /** Read a file by its path in the data path, such as "Data/worlds/...". Undefined if missing. */
@@ -60,6 +64,19 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+/** Whether anything accepts connections there, such as a Foundry the user is playing on. */
+async function isPortTaken(port: number): Promise<boolean> {
+  const socket = connect(port, "127.0.0.1");
+  try {
+    await once(socket, "connect");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    socket.destroy();
+  }
+}
+
 /** The page the server sends visitors to, or undefined while it is not answering. */
 async function landingPage(url: string): Promise<string | undefined> {
   try {
@@ -76,6 +93,7 @@ async function waitForPage(
   launcher: Launcher,
   url: string,
   wanted: "/join" | "/license",
+  isListening: () => boolean,
   timeoutMs: number,
 ): Promise<string | undefined> {
   const deadline = Date.now() + timeoutMs;
@@ -83,6 +101,10 @@ async function waitForPage(
   while (Date.now() < deadline) {
     const exit = launcher.exitReason();
     if (exit !== undefined) return `Foundry stopped during startup (${exit}).`;
+    if (!isListening()) {
+      await sleep(POLL_MS);
+      continue;
+    }
     page = await landingPage(url);
     if (page?.endsWith(wanted) === true) return undefined;
     if (page?.endsWith("/license") === true) {
@@ -120,6 +142,7 @@ async function start(
     throw new Error("Data cannot be kept in a folder when Foundry runs in Docker");
   }
   const dataPath = options.dataPath ?? makeTemporaryFolder();
+  const release = options.dataPath === undefined ? undefined : claimDataPath(dataPath);
   let launcher: Launcher | undefined;
   let output = "";
   const log = (): string => stripVTControlCharacters(output);
@@ -129,6 +152,7 @@ async function start(
     if (options.dataPath === undefined) {
       rmSync(dataPath, { recursive: true, force: true, maxRetries: 3 });
     }
+    release?.();
   };
 
   try {
@@ -139,6 +163,9 @@ async function start(
       withLinks: !docker,
       hotReload: options.hotReload ?? false,
     });
+    if (options.port !== undefined && (await isPortTaken(options.port))) {
+      throw new Error(`Port ${options.port} is already in use`);
+    }
     const port = options.port ?? (await freePort());
     const url = `http://127.0.0.1:${port}`;
     const signedFor = license === undefined ? undefined : readLicenseHost(license);
@@ -155,9 +182,11 @@ async function start(
     });
     launcher = current;
     const launch = async (): Promise<void> => {
+      const before = output.length;
+      const isListening = (): boolean => output.includes(LISTENING, before);
       await current.start();
       const wanted = license === undefined ? "/license" : "/join";
-      const problem = await waitForPage(current, url, wanted, timeoutMs);
+      const problem = await waitForPage(current, url, wanted, isListening, timeoutMs);
       if (problem === undefined) return;
       const tail = log().trimEnd().split("\n").slice(-20).join("\n");
       throw new Error(`${problem}\nThe end of the server log:\n${tail}`);
@@ -168,6 +197,7 @@ async function start(
       build,
       packages,
       log,
+      exitReason: () => current.exitReason(),
       stop,
       launcher: current,
       restart: async (whileStopped) => {

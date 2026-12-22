@@ -59,3 +59,13 @@ test("a refused login is reported, and a page can join again", async ({ foundry 
   await gm.evaluate(() => game.users.getName("Player")?.update({ role: 1 }));
   expect(await foundry.join({ name: "Player", page: player })).toBe(player);
 });
+
+test("everyone can join at the same moment, the Gamemaster included", async ({ foundry }) => {
+  const names = ["Gamemaster", "Alice", "Bob", "Cat"];
+  const [gm] = await Promise.all(names.map(async (name) => foundry.join(name)));
+  await gm?.waitForFunction(
+    (all) => all.every((name) => game.users.getName(name)?.active === true),
+    names,
+  );
+  await expect(foundry.tryJoin("Nobody")).rejects.toThrow("no user named Nobody");
+});

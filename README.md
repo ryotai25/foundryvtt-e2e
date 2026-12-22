@@ -47,6 +47,8 @@ The nearest `package.json` needs `"type": "module"`. Pages are ordinary Playwrig
 
 Each test file gets a new world. Tests in one file share it.
 
+From 14.371 on, Foundry sends the world to the same user at most once every six seconds. A second login or a reload of that user within that time waits, so tests take longer there than on earlier builds.
+
 Foundry opens User Configuration on every login of a player without a character. It can cover what a test wants to click, so close it or give the player a character first.
 
 ### Other commands

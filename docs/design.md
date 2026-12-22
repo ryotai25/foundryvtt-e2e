@@ -176,7 +176,7 @@ Docker mounts the installed app and the package, read-only, into an official Nod
 
 `install` removes `com.apple.quarantine` from the files it extracts. Both `unzip` and `ditto` carry the attribute over from a zip downloaded by a browser, and macOS then refuses to load LevelDB's native module (`classic-level.node`, ad-hoc signed). It loads once the attribute is gone. Remove it only inside the folder this tool extracted.
 
-Disposable data paths go in the OS temporary directory. Only `install` reads the zip, looking in `~/.cache/foundry/` by default.
+Disposable data paths go in the OS temporary directory. Only `install` reads the zip.
 
 Sources for type reference are extracted to `foundry/` in each repo and ignored by git, because Foundry may not be redistributed. `source` stops if the destination is not ignored by git.
 

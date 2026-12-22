@@ -5,14 +5,16 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { FoundryBuild } from "../store/index.ts";
 import type { PackageSource } from "./package-source.ts";
@@ -32,11 +34,29 @@ export interface PackageLayout {
   readonly copies: readonly string[];
 }
 
+/** Tells whether two paths are the same folder, whatever their case and through links. */
+function identity(path: string): string | undefined {
+  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return stat === undefined ? undefined : `${stat.dev}:${stat.ino}`;
+}
+
 /**
- * Lay a package out as links, except for its compendium packs, which are copied. Foundry writes to
- * a pack merely by opening it, and a second server would "repair" one that the first is using.
+ * Lay a package out as links, except for what Foundry writes to: its compendium packs and its
+ * storage folder. These are copied. Foundry changes a pack merely by opening it, and a second
+ * server would "repair" one that the first is using.
  */
 export function layOutPackage({ path, packs }: PackageSource): PackageLayout {
+  const copied = new Set<string>();
+  const parents = new Set<string>();
+  for (const pack of [...packs, "storage"]) {
+    const id = identity(join(path, pack));
+    if (id === undefined) continue;
+    copied.add(id);
+    for (let parent = dirname(pack); parent !== "."; parent = dirname(parent)) {
+      const parentId = identity(join(path, parent));
+      if (parentId !== undefined) parents.add(parentId);
+    }
+  }
   const directories: string[] = [];
   const links: string[] = [];
   const copies: string[] = [];
@@ -44,8 +64,11 @@ export function layOutPackage({ path, packs }: PackageSource): PackageLayout {
     directories.push(directory);
     for (const name of readdirSync(join(path, directory))) {
       const entry = join(directory, name);
-      if (packs.includes(entry)) copies.push(entry);
-      else if (packs.some((pack) => pack.startsWith(entry + sep))) visit(entry);
+      const id = identity(join(path, entry));
+      // A dangling link has no identity, and is of no use to Foundry either.
+      if (id === undefined) continue;
+      if (copied.has(id)) copies.push(entry);
+      else if (parents.has(id)) visit(entry);
       else links.push(entry);
     }
   };
@@ -58,11 +81,24 @@ export function packageTarget({ kind, id }: PackageSource): string {
   return join("Data", `${kind}s`, id);
 }
 
+/**
+ * Put a package into a data path. In a data path that was kept, links are renewed, while copies are
+ * left alone because they may hold what the user added.
+ */
 export function placePackage(source: PackageSource, target: string, withLinks: boolean): void {
   const { directories, links, copies } = layOutPackage(source);
-  for (const entry of directories) mkdirSync(join(target, entry), { recursive: true });
+  for (const directory of directories) {
+    const folder = join(target, directory);
+    mkdirSync(folder, { recursive: true });
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) unlinkSync(join(folder, entry.name));
+    }
+  }
   for (const entry of copies) {
-    cpSync(join(source.path, entry), join(target, entry), { recursive: true });
+    const to = join(target, entry);
+    if (!existsSync(to)) {
+      cpSync(join(source.path, entry), to, { recursive: true, dereference: true });
+    }
   }
   if (!withLinks) return;
   for (const entry of links) {
@@ -94,9 +130,6 @@ export function fillDataPath(root: string, options: DataPathOptions): void {
   if (license !== undefined) copyFileSync(license, join(root, "Config", "license.json"));
   writeJson(join(root, "Config", "options.json"), { upnp: false, telemetry: false, hotReload });
 
-  for (const kind of ["modules", "systems"]) {
-    rmSync(join(root, "Data", kind), { recursive: true, force: true });
-  }
   for (const source of packages) placePackage(source, join(root, packageTarget(source)), withLinks);
   if (systems.length === 0) {
     writeJson(join(root, "Data", "systems", STUB_SYSTEM_ID, "system.json"), {
@@ -118,6 +151,36 @@ export function fillDataPath(root: string, options: DataPathOptions): void {
     // Naming the build here would stop the world from opening by itself on the next build.
     compatibility,
   });
+}
+
+/**
+ * Claim a data path that is kept between runs, before touching anything in it. Returns a function
+ * that gives it up.
+ */
+export function claimDataPath(root: string): () => void {
+  mkdirSync(root, { recursive: true });
+  const file = join(root, "foundry-live-test.lock");
+  if (existsSync(file)) {
+    const owner = Number(readFileSync(file, "utf8"));
+    if (isRunning(owner)) throw new Error(`${root} is in use by process ${owner}`);
+    rmSync(file);
+  }
+  // Fails if another process claimed it in the meantime.
+  writeFileSync(file, String(process.pid), { flag: "wx" });
+  return () => {
+    rmSync(file, { force: true });
+  };
+}
+
+function isRunning(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // Without permission to signal it, the process still exists.
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
 }
 
 /** Create an empty folder for a disposable data path. The caller removes it. */

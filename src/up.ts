@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "@playwright/test";
 
 import { createWorld } from "./browser/world.ts";
@@ -5,13 +6,12 @@ import type { ServerOptions } from "./server/index.ts";
 
 /** Start a world with its modules enabled, and keep it running until interrupted. */
 export async function up(options: ServerOptions): Promise<void> {
-  const interrupted = new Promise<void>((resolve) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.once(signal, () => {
-        resolve();
-      });
-    }
-  });
+  let interrupted = false;
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      interrupted = true;
+    });
+  }
   const browser = await chromium.launch({ channel: "chrome" });
   let server;
   try {
@@ -21,8 +21,13 @@ export async function up(options: ServerOptions): Promise<void> {
   }
   console.log(`Foundry ${options.build.version} is running at ${server.url}`);
   console.log("Log in as Gamemaster, without a password. Press Ctrl+C to stop.");
-  await interrupted;
+  const isInterrupted = (): boolean => interrupted;
+  while (!isInterrupted() && server.exitReason() === undefined) await sleep(200);
+  const exit = server.exitReason();
   await server.stop();
+  if (exit !== undefined) {
+    throw new Error(`Foundry stopped by itself (${exit}).\n${server.log().slice(-2000)}`);
+  }
   console.log(
     options.dataPath === undefined
       ? "Stopped, and deleted the world"

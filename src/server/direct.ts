@@ -1,13 +1,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { foundryArguments, type Launcher, type LaunchPlan } from "./launcher.ts";
 import { PRELOAD_FILE } from "./preload-file.ts";
 
 const STOP_TIMEOUT_MS = 5000;
+const FORCE = { recursive: true, force: true } as const;
 
 export function describeExit(child: ChildProcess): string | undefined {
   if (child.exitCode !== null) return `exit code ${child.exitCode}`;
@@ -39,18 +40,32 @@ export function directLauncher(plan: LaunchPlan): Launcher {
     exitReason: () => (child === undefined ? "not started" : describeExit(child)),
     stop: async () => {
       if (child === undefined || describeExit(child) !== undefined) return;
-      const exited = once(child, "exit");
-      child.kill("SIGTERM");
       const running = child;
+      const exited = once(running, "exit");
+      // The preload script exits on this. Signals would end the process on Windows without
+      // letting Foundry release its lock.
+      running.stdin?.end();
       const force = setTimeout(() => running.kill("SIGKILL"), STOP_TIMEOUT_MS);
       await exited;
       clearTimeout(force);
+      if (running.signalCode !== null) {
+        await rm(join(dataPath, "Config", "options.json.lock"), FORCE);
+      }
     },
     readData: async (path) => {
       const file = join(dataPath, path);
       return existsSync(file) ? readFile(file, "utf8") : undefined;
     },
-    writeData: async (path, text) => writeFile(join(dataPath, path), text),
+    writeData: async (path, text) => {
+      const file = join(dataPath, path);
+      const folder = await realpath(dirname(file));
+      const inside = relative(await realpath(dataPath), folder);
+      const linked = (await lstat(file).catch(() => undefined))?.isSymbolicLink() ?? false;
+      if (linked || isAbsolute(inside) || inside.split(sep).includes("..")) {
+        throw new Error(`"${path}" belongs to the package under test, which is not written to`);
+      }
+      await writeFile(file, text);
+    },
     dispose: () => Promise.resolve(),
   };
 }

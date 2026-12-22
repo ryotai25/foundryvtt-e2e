@@ -37,14 +37,25 @@ describe("resolveConfig", () => {
 });
 
 describe("ErrorCollector", () => {
+  const page = {};
+  const other = {};
+
   it("leaves out errors that are notifications or allowed", () => {
     const errors = new ErrorCollector();
-    errors.notified("Pick a target first");
+    errors.notified(page, "Pick a target first");
     errors.allow(/lacks permission/);
-    errors.add("GM", "Pick a target first");
-    errors.add("GM", "Error: Pick a target first\n    at module.js:1");
-    errors.add("Player", "User Player lacks permission to update Actor");
+    errors.add({ user: "GM", page, text: "Pick a target first" });
+    errors.add({ user: "GM", page, text: "Error: Pick a target first\n    at module.js:1" });
+    errors.add({ user: "Player", page: other, text: "Player lacks permission to update Actor" });
     assert.deepEqual(errors.remaining(), ["[GM] Error: Pick a target first\n    at module.js:1"]);
+  });
+  it("lets a notification account for one error on its own page only", () => {
+    const errors = new ErrorCollector();
+    errors.notified(page, "Save failed");
+    errors.add({ user: "GM", page, text: "Save failed" });
+    errors.add({ user: "GM", page, text: "Save failed" });
+    errors.add({ user: "Player", page: other, text: "Save failed" });
+    assert.deepEqual(errors.remaining(), ["[GM] Save failed", "[Player] Save failed"]);
   });
 });
 

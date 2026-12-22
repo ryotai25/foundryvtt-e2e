@@ -14,7 +14,7 @@ const LABEL = "foundry-live-test";
 const APP = "/foundry";
 const DATA = "/data";
 const PORT = 30_000;
-const STOP_TIMEOUT_S = 5;
+const STOP_TIMEOUT_MS = 5000;
 
 const run = promisify(execFile);
 
@@ -55,7 +55,7 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
   let container: string | undefined;
   let child: ChildProcess | undefined;
 
-  const create = async (): Promise<string> => {
+  const create = async (): Promise<void> => {
     // Containers of runs that were killed. Recent ones may belong to a run in progress. This is
     // only housekeeping, and Docker refuses it while another worker is doing the same.
     const old = [`label=${LABEL}`, "until=1h"].flatMap((filter) => ["--filter", filter]);
@@ -74,7 +74,8 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
         ),
       ),
     ];
-    const id = await docker(
+    // Kept at once, so that it is removed even if the next step fails.
+    container = await docker(
       "create",
       "--interactive",
       "--init",
@@ -91,13 +92,13 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
       ...foundryArguments(DATA, PORT, world),
     );
     // "/." copies the contents: the mounts above have already created the target folder.
-    await docker("cp", "--quiet", `${dataPath}/.`, `${id}:${DATA}`);
-    return id;
+    await docker("cp", "--quiet", `${dataPath}/.`, `${container}:${DATA}`);
   };
 
   return {
     start: async () => {
-      container ??= await create();
+      if (container === undefined) await create();
+      if (container === undefined) throw new Error("The container was not created");
       // Attached, so that the server sees its standard input close if this process is killed.
       child = spawn("docker", ["start", "--attach", "--interactive", container], {
         stdio: ["pipe", "pipe", "pipe"],
@@ -114,8 +115,13 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
       if (container === undefined || child === undefined) return;
       if (describeExit(child) !== undefined) return;
       const exited = once(child, "exit");
-      await docker("stop", `--time=${STOP_TIMEOUT_S}`, container);
+      child.stdin?.end();
+      const running = container;
+      const force = setTimeout(() => {
+        void docker("kill", running).catch(() => undefined);
+      }, STOP_TIMEOUT_MS);
       await exited;
+      clearTimeout(force);
     },
     readData: async (path) =>
       withScratch(async (scratch) => {

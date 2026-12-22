@@ -40,8 +40,14 @@ export function readPackage(directory: string): PackageSource {
       // The path is optional. A leading "/" or "./" means the package folder, and ".db" is a
       // leftover from when packs were single files.
       const name = requireString(pack, "name", file);
-      const given = typeof pack["path"] === "string" ? pack["path"] : `packs/${name}`;
-      const relative = normalize(given.replace(/^(\.?[/\\])+/, "").replace(/\.db$/, ""));
+      const { path: listed } = pack;
+      const given = typeof listed === "string" && listed !== "" ? listed : `packs/${name}`;
+      const relative = normalize(
+        given
+          .replace(/^(\.?[/\\])+/, "")
+          .replace(/[/\\]+$/, "")
+          .replace(/\.db$/, ""),
+      );
       if (relative.split(sep).includes("..")) {
         throw new Error(`${file}: pack path "${relative}" leaves the package`);
       }

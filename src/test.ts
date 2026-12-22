@@ -102,7 +102,7 @@ export const test = base.extend<
       const old = holder.current;
       holder.current = undefined;
       await old?.server.stop();
-      const server = await createWorld(browser, target);
+      const server = await createWorld(browser, target, errors);
       const users = new Set([GAMEMASTER]);
       holder.current = { server, file: testInfo.file, users, checked: false };
       return holder.current;
@@ -133,7 +133,7 @@ export const test = base.extend<
           ({ user, page }) =>
             user === GAMEMASTER && !page.isClosed() && page.url().endsWith("/game"),
         );
-        await ensureUser(browser, world.server, gamemaster?.page, name, role);
+        await ensureUser(browser, world.server, errors, gamemaster?.page, name, role);
         world.users.add(name);
       })();
       await preparing;

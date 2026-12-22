@@ -5,15 +5,18 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
-import { placePackage } from "../../src/server/data-path.ts";
+import { claimDataPath, layOutPackage, placePackage } from "../../src/server/data-path.ts";
 import { readPackage } from "../../src/server/index.ts";
+import { copySources } from "../../src/store/index.ts";
 
 let root = "";
 let source = "";
@@ -52,6 +55,98 @@ describe("placePackage", () => {
 
     rmSync(target, { recursive: true });
     assert.equal(existsSync(join(source, "src", "main.js")), true);
+  });
+});
+
+const items = join("packs", "items");
+
+function copiesFor(path: string): readonly string[] {
+  manifest({ id: "sample", packs: [{ name: "items", path }] });
+  return layOutPackage(readPackage(source)).copies;
+}
+
+describe("layOutPackage", () => {
+  it("copies a pack however its path is written", () => {
+    for (const path of ["packs/items", "/packs/items", "packs/items/", "packs/items.db", ""]) {
+      assert.deepEqual(copiesFor(path), [items], path);
+    }
+  });
+  it("copies the contents of a pack that is itself a link", () => {
+    const real = join(root, "real-pack");
+    mkdirSync(real);
+    writeFileSync(join(real, "CURRENT"), "original");
+    symlinkSync(real, join(source, "packs", "linked"), "junction");
+    manifest({ id: "sample", packs: [{ name: "linked" }] });
+    const target = join(root, "target");
+    placePackage(readPackage(source), target, true);
+    assert.equal(lstatSync(join(target, "packs", "linked")).isSymbolicLink(), false);
+    writeFileSync(join(target, "packs", "linked", "CURRENT"), "changed");
+    assert.equal(readFileSync(join(real, "CURRENT"), "utf8"), "original");
+  });
+  it("copies the storage folder, which uploads go to", () => {
+    mkdirSync(join(source, "storage"));
+    assert.deepEqual(copiesFor("packs/items").toSorted(), [items, "storage"]);
+  });
+  it(
+    "copies a pack whose case differs, where the file system does not care",
+    { skip: !existsSync(import.meta.filename.toUpperCase()) },
+    () => {
+      assert.deepEqual(copiesFor("Packs/Items"), [items]);
+    },
+  );
+});
+
+describe("a kept data path", () => {
+  it("keeps copies and renews links", () => {
+    manifest({ id: "sample", packs: [{ name: "items" }] });
+    const target = join(root, "target");
+    placePackage(readPackage(source), target, true);
+    writeFileSync(join(target, "packs", "items", "CURRENT"), "edited in Foundry");
+    rmSync(join(source, "src"), { recursive: true });
+    writeFileSync(join(source, "new.js"), "");
+    placePackage(readPackage(source), target, true);
+    assert.equal(
+      readFileSync(join(target, "packs", "items", "CURRENT"), "utf8"),
+      "edited in Foundry",
+    );
+    assert.deepEqual(readdirSync(target).toSorted(), ["module.json", "new.js", "packs"]);
+  });
+  it("belongs to one process at a time", () => {
+    const kept = join(root, "kept");
+    const release = claimDataPath(kept);
+    assert.throws(() => claimDataPath(kept), /in use by process/);
+    release();
+    // Left behind by a process that was killed.
+    writeFileSync(join(kept, "foundry-live-test.lock"), "999999999");
+    claimDataPath(kept)();
+    assert.deepEqual(readdirSync(kept), []);
+  });
+});
+
+describe("copySources", () => {
+  it("replaces only what it created", () => {
+    const app = join(root, "app");
+    for (const name of ["client", "common"]) mkdirSync(join(app, name), { recursive: true });
+    const build = {
+      generation: 14,
+      build: 371,
+      version: "14.371",
+      channel: "stable",
+      nodeRange: undefined,
+      path: app,
+    };
+    const target = join(root, "types");
+    mkdirSync(join(target, "common"), { recursive: true });
+    writeFileSync(join(target, "common", "mine.js"), "");
+    assert.throws(() => {
+      copySources(build, target);
+    }, /was not created by this tool/);
+    assert.equal(existsSync(join(target, "common", "mine.js")), true);
+    assert.equal(existsSync(join(target, "client")), false);
+
+    rmSync(join(target, "common"), { recursive: true });
+    copySources(build, target);
+    copySources(build, target);
   });
 });
 

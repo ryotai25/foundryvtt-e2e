@@ -39,3 +39,10 @@ test("a restart keeps the world", async ({ foundry }) => {
   const after = await foundry.join("Player");
   expect(await after.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("kept");
 });
+
+test("the package under test cannot be written to", async ({ foundry }) => {
+  await expect(
+    foundry.writeData("Data/modules/live-test-notes/notes.js", "overwritten"),
+  ).rejects.toThrow();
+  await expect(foundry.writeData("../outside.txt", "")).rejects.toThrow("not inside");
+});

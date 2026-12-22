@@ -12,5 +12,6 @@ export {
   openStore,
   readLicenseHost,
   saveLicense,
+  SOURCE_FOLDERS,
   type Store,
 } from "./store.ts";
