@@ -2,7 +2,7 @@
 
 Test Foundry VTT modules and systems against a real Foundry server, in a throwaway world.
 
-Status: early. Direct launch, disposable worlds and login work on Foundry 13.351 and v14. Docker, `up`, `source` and `init` are not implemented yet. See [docs/design.md](docs/design.md).
+Status: early. It works on Foundry 13.351 and v14, directly or in Docker, but is not published. See [docs/design.md](docs/design.md) for the reasoning.
 
 ## Usage
 
@@ -34,7 +34,31 @@ test("a player can join", async ({ foundry }) => {
 });
 ```
 
-Pages are ordinary Playwright pages. Options after `--` go to Playwright, for example `foundry-live-test test -- --grep player`.
+The nearest `package.json` needs `"type": "module"`. Pages are ordinary Playwright pages, and an uncaught exception or console error in any of them fails the test. `foundry` offers:
+
+| | |
+|---|---|
+| `join(user)` | Log in and wait until Foundry is ready. Creates the user if needed |
+| `tryJoin(user)` | Send the join form and report the server's answer, such as 401 |
+| `reset()` | Replace the world with a new one |
+| `restart(whileStopped?)` | Restart the server on the same world |
+| `readData(path)`, `writeData(path, text)` | Read and write files of the data path |
+| `allowErrors(pattern)` | Accept errors that the test expects |
+
+Each test file gets a new world. Tests in one file share it.
+
+### Other commands
+
+```sh
+foundry-live-test init                  # create a configuration and a first test
+foundry-live-test up                    # the same environment, to use by hand
+foundry-live-test source                # Foundry's sources for type reference, in foundry/
+foundry-live-test license               # sign in the browser instead of importing
+foundry-live-test test --docker         # run Foundry in Docker
+foundry-live-test test --foundry 14.370 -- --grep player
+```
+
+Options after `--` go to Playwright.
 
 ## Development
 

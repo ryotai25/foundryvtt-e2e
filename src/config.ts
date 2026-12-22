@@ -1,7 +1,8 @@
-import { dirname, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { isObject } from "./json.ts";
+import { isObject, readJsonObject } from "./json.ts";
 
 export interface FoundryConfig {
   /** Versions to test on: "14" for the newest installed v14 build, "14.366" for that build. */
@@ -68,6 +69,22 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
     shareWorld,
     language,
   };
+}
+
+/** Playwright reads .ts files as CommonJS unless the nearest package.json says otherwise. */
+export function assertModulePackage(directory: string): void {
+  let current = directory;
+  while (!existsSync(join(current, "package.json"))) {
+    const parent = dirname(current);
+    if (parent === current) {
+      throw new Error(`${directory} needs a package.json with "type": "module"`);
+    }
+    current = parent;
+  }
+  const file = join(current, "package.json");
+  if (readJsonObject(file)["type"] !== "module") {
+    throw new Error(`${file} needs "type": "module" for the tests in ${directory}`);
+  }
 }
 
 export async function loadConfig(path: string): Promise<ResolvedConfig> {

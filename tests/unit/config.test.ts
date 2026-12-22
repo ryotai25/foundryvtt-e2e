@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 
 import { ErrorCollector } from "../../src/browser/errors.ts";
-import { resolveConfig } from "../../src/config.ts";
+import { assertModulePackage, resolveConfig } from "../../src/config.ts";
 
 describe("resolveConfig", () => {
   const file = resolve("/repo/foundry.config.ts");
@@ -43,5 +45,23 @@ describe("ErrorCollector", () => {
     errors.add("GM", "Error: Pick a target first\n    at module.js:1");
     errors.add("Player", "User Player lacks permission to update Actor");
     assert.deepEqual(errors.remaining(), ["[GM] Error: Pick a target first\n    at module.js:1"]);
+  });
+});
+
+describe("assertModulePackage", () => {
+  it("looks at the nearest package.json", () => {
+    const root = mkdtempSync(join(tmpdir(), "flt-unit-"));
+    const inner = join(root, "tests", "live");
+    mkdirSync(inner, { recursive: true });
+    try {
+      writeFileSync(join(root, "package.json"), "{}");
+      assert.throws(() => {
+        assertModulePackage(inner);
+      }, /needs "type": "module"/);
+      writeFileSync(join(inner, "package.json"), '{ "type": "module" }');
+      assertModulePackage(inner);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
   });
 });

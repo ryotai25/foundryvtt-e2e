@@ -38,7 +38,7 @@ const manifest = (value: unknown, kind = "module"): void => {
 
 describe("placePackage", () => {
   it("copies compendium packs and links everything else", () => {
-    manifest({ id: "sample", packs: [{ path: "./packs/items" }] });
+    manifest({ id: "sample", packs: [{ name: "items", path: "./packs/items" }] });
     const target = join(root, "target");
     placePackage(readPackage(source), target, true);
 
@@ -67,7 +67,21 @@ describe("readPackage", () => {
   it("refuses ids and packs that would leave their folder", () => {
     manifest({ id: "../evil" });
     assert.throws(() => readPackage(source), /not a valid package id/);
-    manifest({ id: "sample", packs: [{ path: "packs/../../outside" }] });
+    manifest({ id: "sample", packs: [{ name: "x", path: "packs/../../outside" }] });
+    assert.throws(() => readPackage(source), /leaves the package/);
+  });
+  it("finds packs the way Foundry does", () => {
+    const packs = [
+      { name: "implied" },
+      { name: "a", path: "/packs/rooted" },
+      { name: "b", path: "packs/old.db" },
+    ];
+    manifest({ id: "sample", packs });
+    assert.deepEqual(
+      readPackage(source).packs,
+      ["implied", "rooted", "old"].map((name) => join("packs", name)),
+    );
+    manifest({ id: "sample", packs: [{ name: "x", path: "../outside" }] });
     assert.throws(() => readPackage(source), /leaves the package/);
   });
   it("needs exactly one manifest", () => {

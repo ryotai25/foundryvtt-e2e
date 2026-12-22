@@ -6,7 +6,7 @@ import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { loadConfig } from "./config.ts";
+import { assertModulePackage, loadConfig } from "./config.ts";
 import { readPackage, signLicense } from "./server/index.ts";
 import {
   copySources,
@@ -112,7 +112,9 @@ async function license(file: string | undefined, options: Options): Promise<void
 async function test(options: Options, playwrightArgs: readonly string[]): Promise<number> {
   const { config: file, docker, foundry } = options;
   // Report configuration problems here, where they are not buried in Playwright's output.
-  const { foundry: versions } = await loadConfig(file);
+  const { foundry: versions, testDir } = await loadConfig(file);
+  assertModulePackage(dirname(file));
+  assertModulePackage(testDir);
   const builds = listBuilds(store);
   for (const version of foundry === undefined ? versions : [foundry]) {
     const build = resolveBuild(builds, version);

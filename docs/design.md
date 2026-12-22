@@ -1,6 +1,6 @@
 # Design
 
-Status: step 2 of the [plan](#plan) is under way. Direct launch, disposable worlds and login are implemented; no repo has moved to it yet. The name is provisional.
+Status: step 2 of the [plan](#plan) is under way. The tool itself is implemented, including Docker and every command below; no repo has merged its move to it yet. The name is provisional.
 
 ## Purpose
 
@@ -84,6 +84,7 @@ Downloading the app automatically is the one thing that cannot be copied: Foundr
 Playwright recommends testing behaviour visible to users rather than internals. For Foundry, that divides as follows.
 
 - For UI behaviour, act through locators and check what becomes visible
+- To check a refusal, use `foundry.tryJoin()`, which reports the server's answer without waiting for Foundry to load
 - For setup, such as creating Actors or changing settings, call Foundry's API through `evaluate`
 - What never reaches the screen, such as a refusal by the server or stored data, may be checked directly through `evaluate`
 
@@ -115,7 +116,7 @@ test("a player is sent back to the join screen", async ({ foundry }) => {
 | Command | What it does |
 |---|---|
 | `install <zip>` | Extracts and registers the app. Builds sit side by side; installing one never removes another |
-| `license` | Prepares the signature: imports an existing `license.json`, or starts Foundry so the user can accept the EULA in a browser |
+| `license [<file>]` | Prepares the signature: imports an existing `license.json`, or starts Foundry so the user can accept the EULA in a browser |
 | `test` | Runs the tests |
 | `up` | Starts the same environment as the tests, to open and inspect by hand. Disposable by default; data is kept only with `--keep` |
 | `source [dir]` | Extracts `client/` and `common/` for type reference |
@@ -135,26 +136,26 @@ store and server do not depend on a browser, so that a repo with a large body of
 
 | | Direct (default) | Docker |
 |---|---|---|
-| Requires | Node | Docker and `felddy/foundryvtt` |
+| Requires | Node | Docker |
 | Suited to | Everyday testing | Avoiding a local install of the Node that Foundry wants; checking on Linux |
-| How the app is supplied | Already extracted | The zip, as a cache |
-| Signature | The machine's host name | A fixed container host name, with one signature shared by every repo |
+| Node | The one running this tool | The official image inside the range Foundry declares: `node:22-slim` for v13, `node:24-slim` for v14 |
+| Signature | The machine's host name | Any host name: the container takes the one recorded in `license.json` |
 
-The signature is tied to the host name. Each repo currently sets a different `hostname`, so each needs its own EULA acceptance. With a fixed name, once is enough.
+The signature is tied to the host name. Each repo currently sets a different `hostname`, so each needs its own EULA acceptance. `license.json` records the name it was signed for, so one existing signature serves every repo.
 
-Docker is optional (`--docker` switches to it). Requiring it would ask people who only want a quick try to install it, keep a VM running on a Mac, and mean waiting for an image update before trying a new Foundry. It does give a consistent Node and a check on Linux, so it is supported by the first release.
+Docker is optional (`--docker` switches to it). Requiring it would ask people who only want a quick try to install it and keep a VM running on a Mac. It does give a consistent Node and a check on Linux, so it is supported by the first release.
 
 With direct launch, warn if the local Node is older than Foundry requires. 14.371 asks for 24.22.3 or later, though the measurements above also worked on 24.18.1.
 
-The same tests must pass either way. File change notifications do not cross Docker's shared folders, so `up` switches to polling there (the same approach as regrid's `use-polling.cjs`).
+The same tests must pass either way.
 
-Conditions found for Docker (14.371 with `felddy/foundryvtt:14.371.0` on colima):
+Docker mounts the installed app and the package, read-only, into an official Node image. The first plan was `felddy/foundryvtt`, but its entry point is about downloading, licensing and updating, which the store already covers. Without it there is no zip to extract on every start, no waiting for an image when a new Foundry comes out, and v13 runs on a Node it declares.
 
-- A signature works with a different data path as long as the container's host name is the same. With another host name, Foundry falls back to `/license`
-- colima shares only the home directory, so the OS temporary directory cannot be mounted. Copy the data path into the container with `docker cp`, owned by uid 1000 and without macOS extended attributes
-- The container does not start unless the zip cache is writable
-- `--noipdiscovery` cannot be passed through an environment variable, so replace the container's command to pass it
-- Publish the port on `127.0.0.1` only
+- The data path is copied in with `docker cp`, because colima shares only the home directory and not the OS temporary directory. Tests reach its files through `foundry.readData()` and `foundry.writeData()`, which work either way
+- The container runs as root, the owner that `docker cp` gives to files. It is disposable and its mounts are read-only
+- The port is published on `127.0.0.1` only
+- A killed run stops its container, and the next run removes stopped ones older than an hour
+- File change notifications may not cross shared folders, so hot reload in `up --docker` is not guaranteed. Direct launch is the way to edit while looking
 
 ### Readiness and safety
 
@@ -170,7 +171,7 @@ Conditions found for Docker (14.371 with `felddy/foundryvtt:14.371.0` on colima)
 ├── app/14.371/             extracted app
 ├── app/13.351/
 ├── license/                signatures (one for direct launch, one for Docker)
-└── worlds/<package id>/    data kept by `up --keep`
+└── worlds/<package id>/14/ data kept by `up --keep`, per generation
 ```
 
 `install` removes `com.apple.quarantine` from the files it extracts. Both `unzip` and `ditto` carry the attribute over from a zip downloaded by a browser, and macOS then refuses to load LevelDB's native module (`classic-level.node`, ad-hoc signed). It loads once the attribute is gone. Remove it only inside the folder this tool extracted.
@@ -187,7 +188,7 @@ Direct launch uses symlinks; Docker uses mounts. The repo lies outside the tempo
 
 When a copy of emoklore was symlinked as a whole folder and opened by two servers, the second could not get the lock and ran a repair on files the first was using. `MANIFEST` was rebuilt and the original files were moved to `lost/`. With only the packs copied, both servers read every document and the originals did not change.
 
-Copying only the packs has not been tried under Docker yet.
+Under Docker the links become mounts and the packs are copied in with the data path.
 
 ### Logging in
 
@@ -267,7 +268,7 @@ The name, to be settled before publishing. `foundry-live-test`, `fvtt-live` and 
 | | Result |
 |---|---|
 | 1. Multiple users | Works. On 14.371, 13.351 and 14.371 under Docker: four simultaneous logins, syncing of simultaneous writes, refusal by permission, and creation through the UI. Requires `--noipdiscovery` and suppressing the tour |
-| 2. Signature under Docker | Reusable with another data path if the host name is fixed |
+| 2. Signature under Docker | Reusable with another data path if the host name is the same |
 | 3. Compendium packs | Cannot be shared by symlink. Copy the packs only |
 | 4. Terms of use | As we read them, servers need not run one at a time (see below) |
 | 5. Gatekeeper | Blocks the app. `install` removes the quarantine attribute |
@@ -286,6 +287,6 @@ Neither mentions automated tests or CI. This is our reading of the text, not som
 
 1. Finish the pre-implementation checks and record the results here (done)
 2. Build direct launch, disposable worlds and login, then move the live tests of backstage and declutter onto them. Done when they pass with the same results as today
-3. Add `source` and Docker, and use them in regrid and emoklore
+3. Add `source` and Docker (done), and use them in regrid and emoklore
 4. Extend to the remaining repos and remove every reference to `~/FoundryVTT`
 5. Decide whether to publish

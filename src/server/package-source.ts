@@ -37,8 +37,11 @@ export function readPackage(directory: string): PackageSource {
     path,
     packs: packs.map((pack: unknown) => {
       if (!isObject(pack)) throw new Error(`${file}: every pack must be an object`);
-      // Foundry accepts a leading "/" or "./", and both mean the package folder.
-      const relative = normalize(requireString(pack, "path", file).replace(/^[./\\]*[/\\]/, ""));
+      // The path is optional. A leading "/" or "./" means the package folder, and ".db" is a
+      // leftover from when packs were single files.
+      const name = requireString(pack, "name", file);
+      const given = typeof pack["path"] === "string" ? pack["path"] : `packs/${name}`;
+      const relative = normalize(given.replace(/^(\.?[/\\])+/, "").replace(/\.db$/, ""));
       if (relative.split(sep).includes("..")) {
         throw new Error(`${file}: pack path "${relative}" leaves the package`);
       }
