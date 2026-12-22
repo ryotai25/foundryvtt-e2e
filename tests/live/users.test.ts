@@ -1,0 +1,48 @@
+import { expect, test } from "../../src/index.ts";
+
+test("several users share one world, each with their own permissions", async ({ foundry }) => {
+  const [gm, owner, other] = [
+    await foundry.join("Gamemaster"),
+    ...(await Promise.all([
+      foundry.join("Owner"),
+      foundry.join({ name: "Other", role: "TRUSTED" }),
+    ])),
+  ];
+  expect(await owner.evaluate(() => game.user.role)).toBe(1);
+  expect(await other.evaluate(() => game.user.role)).toBe(2);
+
+  const id = await gm.evaluate(async () => {
+    const user = game.users.getName("Owner")?.id ?? "";
+    const entry = await JournalEntry.create({ name: "Plan", ownership: { default: 0, [user]: 3 } });
+    return entry.id;
+  });
+  await owner.waitForFunction((entry) => game.journal.get(entry)?.visible === true, id);
+  await owner.evaluate((entry) => game.journal.get(entry)?.update({ name: "Renamed" }), id);
+  await gm.waitForFunction((entry) => game.journal.get(entry)?.name === "Renamed", id);
+
+  foundry.allowErrors("lacks permission to update JournalEntry");
+  await expect(
+    other.evaluate((entry) => game.journal.get(entry)?.update({ name: "Stolen" }), id),
+  ).rejects.toThrow("lacks permission");
+  expect(await gm.evaluate((entry) => game.journal.get(entry)?.name, id)).toBe("Renamed");
+});
+
+test("the screen stays usable after the first login", async ({ foundry }) => {
+  const gm = await foundry.join("Gamemaster");
+  await gm.locator('[data-action="tab"][data-tab="journal"]').click();
+  // The welcome tour would create a scene, then cover the page about two seconds after login.
+  await gm.waitForTimeout(3000);
+  expect(await gm.evaluate(() => game.scenes.size)).toBe(0);
+  await gm.locator('#journal [data-action="createEntry"]').click();
+  await gm.locator('dialog input[name="name"]').fill("From the screen");
+  await gm.locator('dialog button[data-action="ok"]').click();
+  await gm.waitForFunction(() => game.journal.getName("From the screen") !== undefined);
+});
+
+test("users can join in any order, and again after leaving", async ({ foundry }) => {
+  const first = await foundry.join("Player");
+  await first.context().close();
+  const again = await foundry.join("Player");
+  await foundry.join("Gamemaster");
+  await again.waitForFunction(() => game.users.getName("Gamemaster")?.active === true);
+});

@@ -1,0 +1,9 @@
+{
+  "id": "live-test-notes",
+  "title": "Live Test Notes",
+  "description": "A module used by the tests of foundry-live-test.",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "13", "verified": "14" },
+  "esmodules": ["notes.js"],
+  "packs": [{ "name": "notes", "label": "Notes", "path": "packs/notes", "type": "JournalEntry" }]
+}

@@ -1,6 +1,6 @@
 # Design
 
-Status: the approach is settled and the pre-implementation checks are done (2026-12-23). Implementation starts once approved. The name is provisional.
+Status: step 2 of the [plan](#plan) is under way. Direct launch, disposable worlds and login are implemented; no repo has moved to it yet. The name is provisional.
 
 ## Purpose
 
@@ -161,6 +161,7 @@ Conditions found for Docker (14.371 with `felddy/foundryvtt:14.371.0` on colima)
 - **Always pass `--noipdiscovery`.** Foundry starts serving `/join` while it is still asking an external API for its own IP address. Logging in during that time throws an exception on the server, and the page never reaches `game.ready`. Logging in right after startup succeeded 0 times out of 3 without the flag and 3 out of 3 with it, on both v13 and v14
 - **Always turn UPnP off** (`--noupnp` and `options.json`). It is on by default and tries to open a port on the router
 - **Listen on `127.0.0.1` only.** Foundry listens on every interface by default, and no setting to change that was found. Replacing `net.Server.prototype.listen` through `--require` restricts it on both v13 and v14, and logging in still works
+- **Stop with the parent.** The server exits when its standard input closes, so killing the test run by force leaves no server behind. Its data path does stay in the temporary directory in that case
 
 ### Locations
 
@@ -192,10 +193,12 @@ Copying only the packs has not been tried under Docker yet.
 
 - The user field varies by build: free text in 14.366, a select in 14.370. Handle both
 - Each user gets a separate browser context, because the session is tied to a cookie
+- The join screen disables users it believes are connected, including one that left a moment ago. Enable the option before choosing it
+- Create users through the Gamemaster page the test already has, or else log one in briefly, one at a time
 - Return only after `game.ready`
 - Suppress the welcome tour of a new world (`core.welcome`). A few seconds after login it covers the whole screen and blocks clicks. Setting `core.tourProgress` in localStorage to `{"core":{"welcome":0}}` before the page opens prevents both the tour and the default scene it creates
 - A new world starts with two introductory chat messages, so tests must not assume a message count
-- Collect page exceptions and `console.error`, and fail the test if any remain at the end. `ui.notifications.error()` also goes to the console, so exclude whatever a notification accounts for (as emoklore does). Actions the server refuses for lack of permission appear in `console.error` too, so tests need a way to allow a refusal they expect
+- Collect page exceptions and `console.error`, and fail the test if any remain at the end. `ui.notifications.error()` also goes to the console, so exclude an error whose whole text is a notification that was shown. A partial match is not enough: Foundry logs a hook's exception and also notifies its message. Actions the server refuses for lack of permission appear in `console.error` too, so tests allow a refusal they expect with `foundry.allowErrors()`
 
 ## Language and static checks
 

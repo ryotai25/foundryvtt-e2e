@@ -1,0 +1,26 @@
+import { expect, test } from "../../src/index.ts";
+
+const KEY = ["live-test-notes", "greeting"] as const;
+
+test("a file starts with a new world and its module enabled", async ({ foundry }) => {
+  const gm = await foundry.join("Gamemaster");
+  expect(await gm.evaluate(() => game.journal.size)).toBe(0);
+  expect(await gm.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("hello");
+  expect(
+    await gm.evaluate(
+      async () => (await game.packs.get("live-test-notes.notes")?.getDocuments())?.length,
+    ),
+  ).toBe(0);
+  await gm.evaluate(([scope, key]) => game.settings.set(scope, key, "changed"), KEY);
+});
+
+test("tests in a file share the world until it is reset", async ({ foundry }) => {
+  const before = await foundry.join("Gamemaster");
+  expect(await before.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe(
+    "changed",
+  );
+  await foundry.reset();
+  expect(before.isClosed()).toBe(true);
+  const after = await foundry.join("Gamemaster");
+  expect(await after.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("hello");
+});
