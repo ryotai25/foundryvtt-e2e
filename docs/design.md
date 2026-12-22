@@ -26,6 +26,27 @@ Foundry VTT のモジュールやシステムを、本物の Foundry で検証�
 
 2026-12-23 に直接起動で確かめた。`Config/license.json` と空のシステムと `world.json` だけを置いた data path で、14.371 を 2 つと 13.351 を 1 つ同時に起動し、どれも `/join` まで到達した(14.371 は 1.7 秒、13.351 は 0.6 秒)。ログイン以降は試していない。
 
+## 先行例から借りるもの
+
+2026-12-23 に各プロジェクトの README と文書を読んだ。
+
+| 先行例 | 借りるもの |
+|---|---|
+| [Playwright](https://playwright.dev/docs/browser-contexts) | 隔離は「後で掃除する」より「まっさらから始める」。準備と後片付けは fixture に持たせる。固定の待ち時間を書かず、条件で待つ |
+| [wdio-obsidian-service](https://github.com/jesse-r-s-hines/wdio-obsidian-service)(Obsidian のプラグイン) | 目的が一番近い。複数バージョンでの実行、普段の環境からの隔離、並列実行。本体の起動とテストの統合を別パッケージに分けている |
+| [@vscode/test-electron](https://github.com/microsoft/vscode-test) と [test-cli](https://github.com/microsoft/vscode-test-cli)(VS Code の拡張) | 起動だけの低い層と、設定ファイルで動かす CLI の 2 段。バージョンは設定で指定する |
+| [@wordpress/env](https://github.com/WordPress/gutenberg/tree/trunk/packages/env) と [e2e-test-utils-playwright](https://github.com/WordPress/gutenberg/tree/trunk/packages/e2e-test-utils-playwright) | 同じ設定のまま、Docker と Docker なしを切り替える。Playwright の `test` を拡張して渡す |
+
+本体を自動でダウンロードする点だけは真似できない。Foundry は有償で、利用者のライセンスが要る。
+
+### 検査の書き方の目安
+
+Playwright は、内部の実装ではなく利用者に見える動作を確かめるよう勧めている。Foundry では次のように分ける。
+
+- 画面の動作は、locator で押して、見える結果を確かめる
+- 準備(Actor や設定を作る)は、`evaluate` で Foundry の API を呼ぶ
+- 画面に出ないもの(サーバーの拒否、保存されたデータ)は、`evaluate` で直接確かめてよい
+
 ## 使い方の案
 
 ```ts
@@ -138,7 +159,7 @@ store と server はブラウザに依存させない。emoklore のように検
 
 ### 2. 検証の単位
 
-推奨は、テストファイルごとに新しいワールド。ファイルの中では共有する。起動は 1〜2 秒なので負担は小さい。検査 1 件ごとに作り直すと、件数の多い repo で効いてくる。
+推奨は、ブラウザは検査ごと、ワールドはテストファイルごとに新しくする。Playwright は検査 1 件ごとの隔離を勧めているが、ワールドはサーバーごと作り直すので、ここだけ緩める。worker の fixture は複数のファイルで使い回されるため、ファイルが変わったら作り直す処理が要る。起動は 1〜2 秒なので負担は小さい。検査 1 件ごとに作り直すと、件数の多い repo で効いてくる。
 
 ### 3. 名前
 
