@@ -1,6 +1,6 @@
 # Design
 
-Status: step 2 of the [plan](#plan) is under way. The tool itself is implemented, including Docker and every command below; no repo has merged its move to it yet. The name is provisional.
+Status: step 2 of the [plan](#plan) is under way. The tool itself is implemented, including Docker and every command below; backstage and declutter pass on it in their `test/foundry-live-test` branches, which are not merged yet. The name is provisional.
 
 ## Purpose
 
