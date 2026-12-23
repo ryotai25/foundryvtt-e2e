@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, lstat, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { foundryArguments, type Launcher, type LaunchPlan } from "./launcher.ts";
@@ -13,6 +13,18 @@ const FORCE = { recursive: true, force: true } as const;
 export function describeExit(child: ChildProcess): string | undefined {
   if (child.exitCode !== null) return `exit code ${child.exitCode}`;
   return child.signalCode ?? undefined;
+}
+
+/** The absolute form of a path in the data path, refusing one that leads into a linked package. */
+async function writable(dataPath: string, path: string): Promise<string> {
+  const target = join(dataPath, path);
+  const folder = await realpath(dirname(target));
+  const inside = relative(await realpath(dataPath), folder);
+  const linked = (await lstat(target).catch(() => undefined))?.isSymbolicLink() ?? false;
+  if (linked || isAbsolute(inside) || inside.split(sep).includes("..")) {
+    throw new Error(`"${path}" belongs to the package under test, which is not written to`);
+  }
+  return target;
 }
 
 /** Runs Foundry with the Node that runs this tool. */
@@ -60,14 +72,12 @@ export function directLauncher(plan: LaunchPlan): Launcher {
       return existsSync(file) ? readFile(file, "utf8") : undefined;
     },
     writeData: async (path, text) => {
-      const file = join(dataPath, path);
-      const folder = await realpath(dirname(file));
-      const inside = relative(await realpath(dataPath), folder);
-      const linked = (await lstat(file).catch(() => undefined))?.isSymbolicLink() ?? false;
-      if (linked || isAbsolute(inside) || inside.split(sep).includes("..")) {
-        throw new Error(`"${path}" belongs to the package under test, which is not written to`);
-      }
-      await writeFile(file, text);
+      await writeFile(await writable(dataPath, path), text);
+    },
+    copyData: async (from, path) => {
+      const target = await writable(dataPath, path);
+      await rm(target, FORCE);
+      await cp(from, target, { recursive: true, dereference: true });
     },
     dispose: () => Promise.resolve(),
   };

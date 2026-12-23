@@ -1,6 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -148,6 +148,30 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
           `${container}:${posix.join(DATA, toPosix(path))}`,
         );
       }),
+    copyData: async (from, path) => {
+      if (container === undefined) throw new Error("The container has not been created");
+      const target = posix.join(DATA, toPosix(path));
+      // "docker cp" merges into a folder that exists, and a stopped container runs no commands. So
+      // another container removes the old folder from the volume they share.
+      await docker(
+        "run",
+        "--rm",
+        `--label=${LABEL}`,
+        "--user=root",
+        `--volumes-from=${container}`,
+        "--entrypoint=rm",
+        `${IMAGE}:${build.version}`,
+        "-rf",
+        "--",
+        target,
+      );
+      await withScratch(async (scratch) => {
+        // Docker would copy links as links, which lead nowhere in the container.
+        const copy = join(scratch, "copy");
+        await cp(from, copy, { recursive: true, dereference: true });
+        await docker("cp", "--quiet", "--archive", copy, `${container ?? ""}:${target}`);
+      });
+    },
     dispose: async () => {
       if (container !== undefined) await docker("rm", "--force", "--volumes", container);
       container = undefined;

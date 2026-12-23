@@ -43,6 +43,7 @@ The nearest `package.json` needs `"type": "module"`. Pages are ordinary Playwrig
 | `reset()` | Replace the world with a new one |
 | `restart(whileStopped?)` | Restart the server on the same world |
 | `readData(path)`, `writeData(path, text)` | Read and write files of the data path |
+| `copyData(from, path)` | Replace a folder of the data path with a copy of another, such as a pack during a restart |
 | `allowErrors(pattern)` | Accept errors that the test expects |
 
 Each test file gets a new world. Tests in one file share it.

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { isAbsolute, normalize, sep } from "node:path";
@@ -49,6 +49,8 @@ export interface FoundryServer {
   readData(path: string): Promise<string | undefined>;
   /** Write a file in an existing folder of the data path. */
   writeData(path: string, text: string): Promise<void>;
+  /** Replace a folder of the data path with a copy of the folder `from`. */
+  copyData(from: string, path: string): Promise<void>;
   /** Stop the server, and delete its data unless it was given a folder for it. */
   stop(): Promise<void>;
 }
@@ -207,6 +209,13 @@ async function start(
       },
       readData: async (path) => current.readData(insideData(path)),
       writeData: async (path, text) => current.writeData(insideData(path), text),
+      copyData: async (from, path) => {
+        if (!statSync(from).isDirectory()) throw new Error(`${from} is not a folder`);
+        const target = insideData(path);
+        // Shallower than "Data/modules/x", this would wipe more than one package or world.
+        if (target.split(sep).length < 3) throw new Error(`"${path}" is too broad to replace`);
+        await current.copyData(from, target);
+      },
     };
   } catch (error) {
     await stop();

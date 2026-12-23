@@ -24,6 +24,8 @@ export interface Launcher {
   readData(path: string): Promise<string | undefined>;
   /** Write a file of the data path, in a folder that exists. */
   writeData(path: string, text: string): Promise<void>;
+  /** Replace a folder of the data path with a copy of `from`, in a folder that exists. */
+  copyData(from: string, path: string): Promise<void>;
   /** Remove what the launcher itself created. The process is already stopped. */
   dispose(): Promise<void>;
 }

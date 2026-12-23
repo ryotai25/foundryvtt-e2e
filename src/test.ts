@@ -43,6 +43,11 @@ export interface Foundry {
   readData(path: string): Promise<string | undefined>;
   /** Write a file in an existing folder of the data path. */
   writeData(path: string, text: string): Promise<void>;
+  /**
+   * Replace a folder of the data path with a copy of the folder `from`, such as a compendium pack
+   * with the one in a new release. Foundry holds its packs open, so do that during a `restart`.
+   */
+  copyData(from: string, path: string): Promise<void>;
   /** Replace the world with a new one. Pages joined before this are closed. */
   reset(): Promise<void>;
   /**
@@ -169,6 +174,7 @@ export const test = base.extend<
       },
       readData: async (path) => world.server.readData(path),
       writeData: async (path, text) => world.server.writeData(path, text),
+      copyData: async (from, path) => world.server.copyData(from, path),
       reset: async () => {
         await closePages();
         world = await replaceWorld();
