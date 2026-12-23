@@ -11,7 +11,10 @@ import { foundryArguments, type Launcher, type LaunchPlan } from "./launcher.ts"
 import { PRELOAD_FILE } from "./preload-file.ts";
 
 const LABEL = "foundry-live-test";
-const APP = "/foundry";
+const IMAGE = "felddy/foundryvtt";
+/** Where the image installs Foundry, relative to its working directory. */
+const APP = "resources/app";
+const HOME = "/home/node";
 const DATA = "/data";
 const PORT = 30_000;
 const STOP_TIMEOUT_MS = 5000;
@@ -29,11 +32,6 @@ async function docker(...args: readonly string[]): Promise<string> {
   }
 }
 
-/** An image inside the Node range that the generation declares. */
-function imageFor(generation: number): string {
-  return generation <= 13 ? "node:22-slim" : "node:24-slim";
-}
-
 const toPosix = (path: string): string => path.split(sep).join(posix.sep);
 
 async function withScratch<Result>(work: (folder: string) => Promise<Result>): Promise<Result> {
@@ -46,9 +44,10 @@ async function withScratch<Result>(work: (folder: string) => Promise<Result>): P
 }
 
 /**
- * Runs Foundry in a container of the official Node image, with the installed app and the packages
- * mounted read-only. It runs as root there, which is who `docker cp` makes the owner. The data path is copied in rather than mounted, because on a Mac the temporary
- * folder is usually not shared with the virtual machine.
+ * Runs Foundry in a container of `felddy/foundryvtt`, started the way that image starts it. Its
+ * entry point finds the installed app where it would have put it, so it downloads nothing. The app
+ * and the packages are mounted read-only. The data path is copied in rather than mounted, because
+ * on a Mac the temporary folder is usually not shared with the virtual machine.
  */
 export function dockerLauncher(plan: LaunchPlan): Launcher {
   const { build, dataPath, port, world, packages, host, onOutput } = plan;
@@ -60,9 +59,10 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
     // only housekeeping, and Docker refuses it while another worker is doing the same.
     const old = [`label=${LABEL}`, "until=1h"].flatMap((filter) => ["--filter", filter]);
     await docker("container", "prune", "--force", ...old).catch(() => undefined);
-    const preload = `/preload${extname(PRELOAD_FILE.pathname)}`;
+    // The extension says that it is an ES module, as no package.json does so there.
+    const preload = `/preload${extname(PRELOAD_FILE.pathname).replace(".", ".m")}`;
     const mounts = [
-      [build.path, APP] as const,
+      [build.path, posix.join(HOME, APP)] as const,
       [fileURLToPath(PRELOAD_FILE), preload] as const,
       ...packages.flatMap((source) =>
         layOutPackage(source).links.map(
@@ -78,21 +78,21 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
     container = await docker(
       "create",
       "--interactive",
-      "--init",
       `--label=${LABEL}`,
       `--hostname=${host}`,
       `--publish=127.0.0.1:${port}:${PORT}`,
-      // Reachable from outside the container only through the port published above.
-      "--env=FOUNDRY_LIVE_TEST_LISTEN=0.0.0.0",
+      // Keep the options.json of the data path instead of generating one.
+      "--env=CONTAINER_PRESERVE_CONFIG=true",
       ...mounts.map(([from, to]) => `--mount=type=bind,source=${from},target=${to},readonly`),
-      imageFor(build.generation),
-      "node",
-      `--import=${preload}`,
+      `${IMAGE}:${build.version}`,
+      // The image passes these to Node.
+      `--import=file://${preload}?container`,
       `${APP}/main.mjs`,
       ...foundryArguments(DATA, PORT, world),
     );
     // "/." copies the contents: the mounts above have already created the target folder.
-    await docker("cp", "--quiet", `${dataPath}/.`, `${container}:${DATA}`);
+    // "--archive" makes the user of the image the owner.
+    await docker("cp", "--quiet", "--archive", `${dataPath}/.`, `${container}:${DATA}`);
   };
 
   return {
@@ -140,7 +140,13 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
         if (container === undefined) throw new Error("The container has not been created");
         const file = join(scratch, "file");
         await writeFile(file, text);
-        await docker("cp", "--quiet", file, `${container}:${posix.join(DATA, toPosix(path))}`);
+        await docker(
+          "cp",
+          "--quiet",
+          "--archive",
+          file,
+          `${container}:${posix.join(DATA, toPosix(path))}`,
+        );
       }),
     dispose: async () => {
       if (container !== undefined) await docker("rm", "--force", "--volumes", container);

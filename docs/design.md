@@ -138,7 +138,7 @@ store and server do not depend on a browser, so that a repo with a large body of
 |---|---|---|
 | Requires | Node | Docker |
 | Suited to | Everyday testing | Avoiding a local install of the Node that Foundry wants; checking on Linux |
-| Node | The one running this tool | The official image inside the range Foundry declares: `node:22-slim` for v13, `node:24-slim` for v14 |
+| Node | The one running this tool | The one in the `felddy/foundryvtt` image of the same version |
 | Signature | The machine's host name | Any host name: the container takes the one recorded in `license.json` |
 
 The signature is tied to the host name. Each repo currently sets a different `hostname`, so each needs its own EULA acceptance. `license.json` records the name it was signed for, so one existing signature serves every repo.
@@ -149,10 +149,14 @@ With direct launch, warn if the local Node is older than Foundry requires. 14.37
 
 The same tests must pass either way.
 
-Docker mounts the installed app and the package, read-only, into an official Node image. The first plan was `felddy/foundryvtt`, but its entry point is about downloading, licensing and updating, which the store already covers. Without it there is no zip to extract on every start, no waiting for an image when a new Foundry comes out, and v13 runs on a Node it declares.
+Docker runs [`felddy/foundryvtt`](https://github.com/felddy/foundryvtt-docker), the image the repos and many hosts already use, at the tag of the Foundry version under test. Its own entry point, user, Node and launcher are used unchanged. The installed app is mounted, read-only, where the image would install it. The entry point then finds the version it wants and skips downloading and extracting, so it needs no zip and no account.
 
+- `CONTAINER_PRESERVE_CONFIG` keeps our `options.json`; without it the image generates its own
+- A new Foundry can be tested in Docker once its image is out. Direct launch does not wait for that
 - The data path is copied in with `docker cp`, because colima shares only the home directory and not the OS temporary directory. Tests reach its files through `foundry.readData()` and `foundry.writeData()`, which work either way
-- The container runs as root, the owner that `docker cp` gives to files. It is disposable and its mounts are read-only
+- `docker cp --archive` makes the user of the image (`node`) the owner of the copied files
+- The image runs Foundry in the background, where its standard input is empty. The preload script watches the standard input of the container's first process instead, to exit when the tool goes away
+- `up --keep` is refused with `--docker`, because the data stays in the container
 - The port is published on `127.0.0.1` only
 - A killed run stops its container, and the next run removes stopped ones older than an hour
 - File change notifications may not cross shared folders, so hot reload in `up --docker` is not guaranteed. Direct launch is the way to edit while looking

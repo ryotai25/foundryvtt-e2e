@@ -152,6 +152,7 @@ async function startUp(options: Options): Promise<void> {
   if (!docker) warnAboutNode(build);
   const packages = (await loadConfig(config)).packages.map(readPackage);
   const [first] = packages;
+  if (keep && docker) throw new Error("--keep works with direct launch only, not with --docker");
   if (keep && first === undefined) throw new Error("--keep needs at least one package");
   await up({
     build,
