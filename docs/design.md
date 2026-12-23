@@ -1,6 +1,6 @@
 # Design
 
-Status: step 2 of the [plan](#plan) is under way. The tool itself is implemented, including Docker and every command below; backstage and declutter pass on it in their `test/foundry-live-test` branches, which are not merged yet. The name is provisional.
+Status: step 4 of the [plan](#plan) is under way. The tool is implemented, including Docker and every command below. The six repos below each have their live tests on it in a `test/foundry-live-test` branch, none of them merged yet. The name is provisional.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ Status: step 2 of the [plan](#plan) is under way. The tool itself is implemented
 
 The one exception is extracting sources for type reference (`source`). Tests do not need it, but it keeps the types and the tests on the same version, from the same zip.
 
-Today backstage, bcdice, declutter, force-player-settings, emoklore and regrid each carry their own code for this job. In the first four, the Chrome driver (174 lines) differs by a single line, and startup and waiting are nearly identical.
+Before this tool, backstage, bcdice, declutter, force-player-settings, emoklore and regrid each carried their own code for this job. In the first four, the Chrome driver (174 lines) differed by a single line, and startup and waiting were nearly identical.
 
 ### Non-goals
 
@@ -264,6 +264,10 @@ A CDP driver of our own (today's `cdp.ts`) has no dependencies, and existing tes
 
 Playwright's worker fixtures are reused across files, so the world has to be recreated when the file changes.
 
+### Helpers for Foundry's interface stay in each repo
+
+With six repos side by side, what repeats is small: opening a sidebar tab (one line) and opening Configure Settings (a few). Both depend on Foundry's markup, so in this tool one change in Foundry would break every repo at once, and each repo waits for something different afterwards. `foundry.reload()` is here because knowing when a client is ready again is the tool's own business.
+
 ## Still open
 
 The name, to be settled before publishing. `foundry-live-test`, `fvtt-live` and `playwright-foundryvtt` are unused on npm (2026-12-23). "Foundry" is also the name of an Ethereum development tool, so a name containing `fvtt` or `foundryvtt` is easier to find.
@@ -291,7 +295,7 @@ Neither mentions automated tests or CI. This is our reading of the text, not som
 ## Plan
 
 1. Finish the pre-implementation checks and record the results here (done)
-2. Build direct launch, disposable worlds and login, then move the live tests of backstage and declutter onto them. Done when they pass with the same results as today
-3. Add `source` and Docker (done), and use them in regrid and emoklore
-4. Extend to the remaining repos and remove every reference to `~/FoundryVTT`
+2. Build direct launch, disposable worlds and login, then move the live tests of backstage and declutter onto them (done, in branches)
+3. Add `source` and Docker (done), and use them in regrid and emoklore (in branches)
+4. Extend to the remaining repos (done, in branches), merge, and remove every reference to `~/FoundryVTT`
 5. Decide whether to publish
