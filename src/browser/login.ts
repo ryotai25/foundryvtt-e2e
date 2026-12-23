@@ -1,4 +1,4 @@
-import type { Browser, Page, Response } from "@playwright/test";
+import type { Browser, BrowserContext, Page, Response } from "@playwright/test";
 
 import type { FoundryServer } from "../server/index.ts";
 import type { ErrorCollector } from "./errors.ts";
@@ -6,6 +6,28 @@ import type { FoundryGlobals } from "./page-globals.ts";
 
 const LOGIN_TIMEOUT_MS = 30_000;
 const NAVIGATION_TIMEOUT_MS = 5000;
+
+/** Collect the errors of a browser context, and keep Foundry's first-time screens out of it. */
+export async function prepareContext(
+  context: BrowserContext,
+  user: string,
+  errors: ErrorCollector,
+  language?: string,
+): Promise<void> {
+  if (!(await errors.watch(context, user))) return;
+  // A new world opens with a tour that covers the screen a few seconds after the first login.
+  const defaults = {
+    "core.tourProgress": { core: { welcome: 0 } },
+    ...(language === undefined ? {} : { "core.language": language }),
+  };
+  await context.addInitScript((values) => {
+    // The page starts out blank, and a blank page has no storage.
+    if (location.protocol === "about:") return;
+    for (const [key, value] of Object.entries(values)) {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify(value));
+    }
+  }, defaults);
+}
 
 /** Open an empty page in a browser context of its own, prepared for Foundry. */
 export async function openPage(
@@ -16,24 +38,7 @@ export async function openPage(
   language?: string,
 ): Promise<Page> {
   const context = await browser.newContext({ baseURL: server.url });
-  // A new world opens with a tour that covers the screen a few seconds after the first login.
-  await context.addInitScript(() => {
-    // The page starts out blank, and a blank page has no storage.
-    if (location.protocol === "about:") return;
-    const key = "core.tourProgress";
-    if (localStorage.getItem(key) === null) {
-      localStorage.setItem(key, JSON.stringify({ core: { welcome: 0 } }));
-    }
-  });
-  if (language !== undefined) {
-    await context.addInitScript((value) => {
-      if (location.protocol === "about:") return;
-      if (localStorage.getItem("core.language") === null) {
-        localStorage.setItem("core.language", JSON.stringify(value));
-      }
-    }, language);
-  }
-  await errors.watch(context, user);
+  await prepareContext(context, user, errors, language);
   return context.newPage();
 }
 
@@ -41,19 +46,24 @@ export async function openPage(
  * Foundry sends a user it logs out to the join screen by itself. When that coincides with this
  * navigation, Chrome either aborts this one or never reports its end, so it is tried again.
  */
-async function openJoinScreen(page: Page): Promise<void> {
+async function openJoinScreen(page: Page, server: FoundryServer): Promise<void> {
+  const url = `${server.url}/join`;
   try {
-    await page.goto("/join", { timeout: NAVIGATION_TIMEOUT_MS });
+    await page.goto(url, { timeout: NAVIGATION_TIMEOUT_MS });
   } catch (error) {
     if (!/ERR_ABORTED|Timeout/.test(String(error)) || page.isClosed()) throw error;
     await page.waitForLoadState();
-    await page.goto("/join");
+    await page.goto(url);
   }
 }
 
 /** Fill in and send the join form. Returns the server's answer, which may be a refusal. */
-export async function submitJoin(page: Page, user: string): Promise<Response> {
-  await openJoinScreen(page);
+export async function submitJoin(
+  page: Page,
+  server: FoundryServer,
+  user: string,
+): Promise<Response> {
+  await openJoinScreen(page, server);
   // The user field is free text in 14.366 and a select in the other builds.
   const select = page.locator("select[name=userId], select[name=userid]");
   const input = page.locator("input[name=username]");
@@ -81,7 +91,7 @@ export async function submitJoin(page: Page, user: string): Promise<Response> {
 
 /** Log in on a page from `openPage`, and wait until Foundry is ready. */
 export async function login(page: Page, server: FoundryServer, user: string): Promise<void> {
-  const response = await submitJoin(page, user);
+  const response = await submitJoin(page, server, user);
   if (!response.ok()) {
     throw new Error(`The server refused to let ${user} join (status ${response.status()})`);
   }

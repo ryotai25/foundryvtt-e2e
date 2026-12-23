@@ -89,6 +89,9 @@ export function assertModulePackage(directory: string): void {
 
 export async function loadConfig(path: string): Promise<ResolvedConfig> {
   const file = resolve(path);
+  if (!existsSync(file)) {
+    throw new Error(`No configuration at ${file}. Create one with: foundry-live-test init`);
+  }
   const module: unknown = await import(pathToFileURL(file).href);
   return resolveConfig(isObject(module) ? module["default"] : undefined, file);
 }

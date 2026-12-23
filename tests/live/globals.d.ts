@@ -30,7 +30,12 @@ declare const game: {
     set(namespace: string, key: string, value: unknown): Promise<unknown>;
   };
 };
-declare const ui: { readonly notifications: { error(message: string): unknown } };
+declare const ui: {
+  readonly notifications: {
+    error(message: string): unknown;
+    notify(...args: readonly unknown[]): unknown;
+  };
+};
 declare const JournalEntry: {
   create(data: Readonly<Record<string, unknown>>): Promise<Entry>;
 };

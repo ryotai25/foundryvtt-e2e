@@ -48,7 +48,7 @@ export function listBuilds(store: Store): FoundryBuild[] {
     });
 }
 
-export interface Installed {
+interface Installed {
   readonly build: FoundryBuild;
   /** False if this build was there already, in which case nothing changed. */
   readonly added: boolean;

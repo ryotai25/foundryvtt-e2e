@@ -123,10 +123,6 @@ async function waitForPage(
   return `Foundry did not show ${wanted} within ${timeoutMs} ms (last page: ${page ?? "no answer"}).`;
 }
 
-interface Running extends FoundryServer {
-  readonly launcher: Launcher;
-}
-
 /** Refuse a path that would leave the data path. */
 function insideData(path: string): string {
   const relative = normalize(path);
@@ -138,7 +134,7 @@ function insideData(path: string): string {
 
 async function start(
   options: Omit<ServerOptions, "license"> & { readonly license: string | undefined },
-): Promise<Running> {
+): Promise<FoundryServer> {
   const { build, license, packages = [], docker = false, timeoutMs = 60_000 } = options;
   if (docker && options.dataPath !== undefined) {
     throw new Error("Data cannot be kept in a folder when Foundry runs in Docker");
@@ -149,12 +145,15 @@ async function start(
   let output = "";
   const log = (): string => stripVTControlCharacters(output);
   const stop = async (): Promise<void> => {
-    await launcher?.stop();
-    await launcher?.dispose();
-    if (options.dataPath === undefined) {
-      rmSync(dataPath, { recursive: true, force: true, maxRetries: 3 });
+    try {
+      await launcher?.stop();
+      await launcher?.dispose();
+    } finally {
+      if (options.dataPath === undefined) {
+        rmSync(dataPath, { recursive: true, force: true, maxRetries: 3 });
+      }
+      release?.();
     }
-    release?.();
   };
 
   try {
@@ -201,7 +200,6 @@ async function start(
       log,
       exitReason: () => current.exitReason(),
       stop,
-      launcher: current,
       restart: async (whileStopped) => {
         await current.stop();
         await whileStopped?.();
@@ -247,7 +245,7 @@ export async function signLicense(
     while (!signal.aborted) {
       const text = await server.readData("Config/license.json");
       if (text?.includes('"signature"') === true) return text;
-      const exit = server.launcher.exitReason();
+      const exit = server.exitReason();
       if (exit !== undefined) throw new Error(`Foundry stopped before it was licensed (${exit}).`);
       await sleep(500, undefined, { signal }).catch(() => undefined);
     }

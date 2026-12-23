@@ -1,7 +1,7 @@
 import { type Page, test as base } from "@playwright/test";
 
 import { ErrorCollector } from "./browser/errors.ts";
-import { login, openPage, submitJoin } from "./browser/login.ts";
+import { login, openPage, prepareContext, submitJoin } from "./browser/login.ts";
 import {
   assertModulesActive,
   createWorld,
@@ -76,6 +76,8 @@ interface World {
 
 interface WorldHolder {
   current: World | undefined;
+  /** A server on its way. If the test runs out of time meanwhile, nobody else will stop it. */
+  starting: Promise<FoundryServer> | undefined;
 }
 
 export const test = base.extend<
@@ -88,9 +90,10 @@ export const test = base.extend<
   worldHolder: [
     // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructuring pattern
     async ({}, use) => {
-      const holder: WorldHolder = { current: undefined };
+      const holder: WorldHolder = { current: undefined, starting: undefined };
       await use(holder);
-      await holder.current?.server.stop();
+      const starting = await holder.starting?.catch(() => undefined);
+      await (starting ?? holder.current?.server)?.stop();
     },
     { scope: "worker" },
   ],
@@ -102,12 +105,16 @@ export const test = base.extend<
     const errors = new ErrorCollector();
     let pages: { readonly user: string; readonly page: Page }[] = [];
     let preparing: Promise<void> = Promise.resolve();
+    let ended = false;
 
     const replaceWorld = async (): Promise<World> => {
-      const old = holder.current;
+      await holder.current?.server.stop();
       holder.current = undefined;
-      await old?.server.stop();
-      const server = await createWorld(browser, target, errors);
+      // A test that ran out of time carries on in the background.
+      if (ended) throw new Error("The test is over");
+      holder.starting = createWorld(browser, target, errors);
+      const server = await holder.starting;
+      holder.starting = undefined;
       const users = new Set([GAMEMASTER]);
       holder.current = { server, file: testInfo.file, users, checked: false };
       return holder.current;
@@ -125,6 +132,7 @@ export const test = base.extend<
     };
     const pageFor = async (name: string, given: Page | undefined): Promise<Page> => {
       const page = given ?? (await openPage(browser, world.server, name, errors, target.language));
+      await prepareContext(page.context(), name, errors, target.language);
       pages = [...pages.filter((entry) => entry.page !== page), { user: name, page }];
       return page;
     };
@@ -169,7 +177,7 @@ export const test = base.extend<
       tryJoin: async (user) => {
         const { name, page: given }: JoinOptions = typeof user === "string" ? { name: user } : user;
         const page = await pageFor(name, given);
-        const response = await submitJoin(page, name);
+        const response = await submitJoin(page, world.server, name);
         return { page, status: response.status() };
       },
       readData: async (path) => world.server.readData(path),
@@ -188,6 +196,7 @@ export const test = base.extend<
       },
     });
 
+    ended = true;
     await closePages();
     const remaining = errors.remaining();
     if (testInfo.status !== testInfo.expectedStatus || remaining.length > 0) {

@@ -22,6 +22,7 @@ export class ErrorCollector {
   readonly #problems: Problem[] = [];
   readonly #notified: Omit<Problem, "user">[] = [];
   readonly #allowed: (string | RegExp)[] = [];
+  readonly #watched = new WeakSet<BrowserContext>();
 
   allow(pattern: string | RegExp): void {
     this.#allowed.push(pattern);
@@ -54,8 +55,13 @@ export class ErrorCollector {
     );
   }
 
-  /** Listen to every page of a context, including any that open later. */
-  async watch(context: BrowserContext, user: string): Promise<void> {
+  /**
+   * Listen to every page of a context, including any that open later. Returns false if that was
+   * done before.
+   */
+  async watch(context: BrowserContext, user: string): Promise<boolean> {
+    if (this.#watched.has(context)) return false;
+    this.#watched.add(context);
     context.on("weberror", (webError) => {
       const thrown = webError.error();
       const { message, stack = "" } = thrown;
@@ -75,6 +81,7 @@ export class ErrorCollector {
       this.notified(page, text);
     });
     await context.addInitScript(reportNotifications, BINDING);
+    return true;
   }
 }
 
@@ -86,10 +93,17 @@ function reportNotifications(binding: string): void {
     if (notifications === undefined || notifications === null) return;
     clearInterval(timer);
     const report = scope[binding] as (text: string) => Promise<void>;
-    const notify = notifications.notify.bind(notifications);
+    // Looked up on every call, because a module may wrap the method of the class later on.
+    const own = Object.hasOwn(notifications, "notify")
+      ? notifications.notify.bind(notifications)
+      : undefined;
+    const inherited = Object.getPrototypeOf(notifications) as typeof notifications;
     Object.assign(notifications, {
       notify: (message: unknown, type?: unknown, options?: { readonly console?: boolean }) => {
-        const notification = notify(message, type, options);
+        const notification =
+          own === undefined
+            ? inherited.notify.call(notifications, message, type, options)
+            : own(message, type, options);
         // A notified Error object is a failure, not a message to the user.
         const isMessage = type === "error" && !(message instanceof Error);
         if (isMessage && options?.console !== false && typeof notification?.message === "string") {

@@ -50,8 +50,8 @@ export function layOutPackage({ path, packs }: PackageSource): PackageLayout {
   const parents = new Set<string>();
   for (const pack of [...packs, "storage"]) {
     const id = identity(join(path, pack));
-    if (id === undefined) continue;
-    copied.add(id);
+    if (id !== undefined) copied.add(id);
+    // Foundry creates a pack that is missing, so its folder must not be a link either.
     for (let parent = dirname(pack); parent !== "."; parent = dirname(parent)) {
       const parentId = identity(join(path, parent));
       if (parentId !== undefined) parents.add(parentId);
@@ -103,7 +103,14 @@ export function placePackage(source: PackageSource, target: string, withLinks: b
   if (!withLinks) return;
   for (const entry of links) {
     const from = join(source.path, entry);
-    symlinkSync(from, join(target, entry), statSync(from).isDirectory() ? "junction" : "file");
+    const to = join(target, entry);
+    if (existsSync(to)) {
+      throw new Error(
+        `${to} holds data that was kept, but now belongs to the package. ` +
+          `Move what you need out of ${target}, then delete it.`,
+      );
+    }
+    symlinkSync(from, to, statSync(from).isDirectory() ? "junction" : "file");
   }
 }
 
@@ -162,7 +169,8 @@ export function claimDataPath(root: string): () => void {
   const file = join(root, "foundry-live-test.lock");
   if (existsSync(file)) {
     const owner = Number(readFileSync(file, "utf8"));
-    if (isRunning(owner)) throw new Error(`${root} is in use by process ${owner}`);
+    if (isRunning(owner))
+      throw new Error(`${root} is in use by process ${owner}, according to ${file}`);
     rmSync(file);
   }
   // Fails if another process claimed it in the meantime.

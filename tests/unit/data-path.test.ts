@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { claimDataPath, layOutPackage, placePackage } from "../../src/server/data-path.ts";
-import { readPackage } from "../../src/server/index.ts";
+import { missingPacks, readPackage } from "../../src/server/index.ts";
 import { copySources } from "../../src/store/index.ts";
 
 let root = "";
@@ -83,6 +83,17 @@ describe("layOutPackage", () => {
     writeFileSync(join(target, "packs", "linked", "CURRENT"), "changed");
     assert.equal(readFileSync(join(real, "CURRENT"), "utf8"), "original");
   });
+  it("does not link the folder of a pack that has not been built", () => {
+    rmSync(join(source, items), { recursive: true });
+    manifest({ id: "sample", packs: [{ name: "items" }] });
+    const found = readPackage(source);
+    assert.deepEqual(missingPacks(found), [items]);
+    const target = join(root, "target");
+    placePackage(found, target, true);
+    // Foundry creates the pack when it starts.
+    mkdirSync(join(target, items));
+    assert.equal(existsSync(join(source, items)), false);
+  });
   it("copies the storage folder, which uploads go to", () => {
     mkdirSync(join(source, "storage"));
     assert.deepEqual(copiesFor("packs/items").toSorted(), [items, "storage"]);
@@ -110,6 +121,16 @@ describe("a kept data path", () => {
       "edited in Foundry",
     );
     assert.deepEqual(readdirSync(target).toSorted(), ["module.json", "new.js", "packs"]);
+  });
+  it("is left alone where the package now has something else", () => {
+    manifest({ id: "sample", packs: [{ name: "items" }] });
+    const target = join(root, "target");
+    placePackage(readPackage(source), target, true);
+    manifest({ id: "sample" });
+    assert.throws(() => {
+      placePackage(readPackage(source), target, true);
+    }, /holds data that was kept/);
+    assert.equal(existsSync(join(target, items, "CURRENT")), true);
   });
   it("belongs to one process at a time", () => {
     const kept = join(root, "kept");
@@ -152,12 +173,9 @@ describe("copySources", () => {
 
 describe("readPackage", () => {
   it("reads the kind and id from the manifest", () => {
-    manifest({ id: "sample", title: "Sample" }, "system");
-    const { kind, id, title, packs } = readPackage(source);
-    assert.deepEqual(
-      { kind, id, title, packs },
-      { kind: "system", id: "sample", title: "Sample", packs: [] },
-    );
+    manifest({ id: "sample" }, "system");
+    const { kind, id, packs } = readPackage(source);
+    assert.deepEqual({ kind, id, packs }, { kind: "system", id: "sample", packs: [] });
   });
   it("refuses ids and packs that would leave their folder", () => {
     manifest({ id: "../evil" });

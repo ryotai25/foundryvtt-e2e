@@ -41,6 +41,8 @@ export default defineConfig<object, { foundryTarget: FoundryTarget | undefined }
           license: licensePath(store, docker ? "docker" : "direct"),
           docker,
           packages,
+          // Shorter than the time limit of a test, so that the reason is reported.
+          timeoutMs: 45_000,
           shareWorld: config.shareWorld,
           language: config.language,
         },

@@ -158,6 +158,7 @@ Docker runs [`felddy/foundryvtt`](https://github.com/felddy/foundryvtt-docker), 
 - The image runs Foundry in the background, where its standard input is empty. The preload script watches the standard input of the container's first process instead, to exit when the tool goes away
 - `up --keep` is refused with `--docker`, because the data stays in the container
 - The port is published on `127.0.0.1` only
+- A missing image is downloaded before the tests start, not within the time limit of the first one
 - A killed run stops its container, and the next run removes stopped ones older than an hour
 - File change notifications may not cross shared folders, so hot reload in `up --docker` is not guaranteed. Direct launch is the way to edit while looking
 
@@ -165,8 +166,8 @@ Docker runs [`felddy/foundryvtt`](https://github.com/felddy/foundryvtt-docker), 
 
 - **Always pass `--noipdiscovery`.** Foundry starts serving `/join` while it is still asking an external API for its own IP address. Logging in during that time throws an exception on the server, and the page never reaches `game.ready`. Logging in right after startup succeeded 0 times out of 3 without the flag and 3 out of 3 with it, on both v13 and v14
 - **Always turn UPnP off** (`--noupnp` and `options.json`). It is on by default and tries to open a port on the router
-- **Listen on `127.0.0.1` only.** Foundry listens on every interface by default, and no setting to change that was found. Replacing `net.Server.prototype.listen` through `--require` restricts it on both v13 and v14, and logging in still works
-- **Stop with the parent.** The server exits when its standard input closes, so killing the test run by force leaves no server behind. Its data path does stay in the temporary directory in that case
+- **Listen on `127.0.0.1` only.** Foundry listens on every interface by default, and no setting to change that was found. Replacing `net.Server.prototype.listen` through `--import` restricts it on both v13 and v14, and logging in still works
+- **Stop with the parent.** The server exits when its standard input closes, so killing the test run by force leaves no server behind. Its data path does stay in the temporary directory in that case. The server runs in a process group of its own, so that Ctrl+C reaches the tool alone, which then stops it
 
 ### Locations
 
@@ -188,7 +189,7 @@ Sources for type reference are extracted to `foundry/` in each repo and ignored 
 
 Direct launch uses symlinks; Docker uses mounts. The repo lies outside the temporary directory, so the symlinks cannot loop.
 
-**Compendium packs (LevelDB) are always copied.** The package folder is a real directory whose top-level entries are symlinks, except for the packs and `storage/`, which are copies because Foundry writes to them. With `up --keep`, links are renewed on each start and copies are left alone, so what was added in Foundry stays; delete the kept folder to take in new pack contents.
+**Compendium packs (LevelDB) are always copied.** The package folder is a real directory whose top-level entries are symlinks, except for the packs and `storage/`, which are copies because Foundry writes to them. With `up --keep`, links are renewed on each start and copies are left alone, so what was added in Foundry stays; delete the kept folder to take in new pack contents. Foundry creates a declared pack that does not exist, so the folder it would go in is not linked either.
 
 When a copy of emoklore was symlinked as a whole folder and opened by two servers, the second could not get the lock and ran a repair on files the first was using. `MANIFEST` was rebuilt and the original files were moved to `lost/`. With only the packs copied, both servers read every document and the originals did not change.
 

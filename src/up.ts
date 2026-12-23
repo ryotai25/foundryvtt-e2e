@@ -12,7 +12,12 @@ export async function up(options: ServerOptions): Promise<void> {
       interrupted = true;
     });
   }
-  const browser = await chromium.launch({ channel: "chrome" });
+  // Playwright would end this process on a signal, before the server and its data are gone.
+  const browser = await chromium.launch({
+    channel: "chrome",
+    handleSIGINT: false,
+    handleSIGTERM: false,
+  });
   let server;
   try {
     server = await createWorld(browser, options);
@@ -23,7 +28,7 @@ export async function up(options: ServerOptions): Promise<void> {
   console.log("Log in as Gamemaster, without a password. Press Ctrl+C to stop.");
   const isInterrupted = (): boolean => interrupted;
   while (!isInterrupted() && server.exitReason() === undefined) await sleep(200);
-  const exit = server.exitReason();
+  const exit = isInterrupted() ? undefined : server.exitReason();
   await server.stop();
   if (exit !== undefined) {
     throw new Error(`Foundry stopped by itself (${exit}).\n${server.log().slice(-2000)}`);

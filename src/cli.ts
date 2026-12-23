@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, relative, resolve } from "node:path";
@@ -7,7 +8,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { assertModulePackage, loadConfig } from "./config.ts";
-import { readPackage, signLicense } from "./server/index.ts";
+import {
+  ensureImage,
+  missingPacks,
+  type PackageSource,
+  readPackage,
+  signLicense,
+} from "./server/index.ts";
 import {
   copySources,
   type FoundryBuild,
@@ -55,11 +62,35 @@ interface Options {
 const store = openStore();
 
 function warnAboutNode(build: FoundryBuild): void {
-  if (build.nodeRange === undefined || inNodeRange(build.nodeRange, process.version)) return;
+  if (build.nodeRange === undefined) return;
+  let suitable = false;
+  try {
+    suitable = inNodeRange(build.nodeRange, process.version);
+  } catch {
+    // A range this tool cannot read. Say what it is and let the user judge.
+  }
+  if (suitable) return;
   console.warn(
     `Warning: Foundry ${build.version} asks for Node ${build.nodeRange}, ` +
-      `but this is ${process.version}`,
+      `and this is ${process.version}`,
   );
+}
+
+/** Read the packages, and point out what was probably forgotten. */
+function readPackages(paths: readonly string[]): PackageSource[] {
+  return paths.map((path) => {
+    const found = readPackage(path);
+    for (const pack of missingPacks(found)) {
+      console.warn(`Warning: ${found.id} has no ${pack} yet, so that compendium will be empty`);
+    }
+    return found;
+  });
+}
+
+/** Get everything ready that would take too long, or be hard to read, once Foundry starts. */
+function prepareLaunch(build: FoundryBuild, docker: boolean): void {
+  if (docker) ensureImage(build);
+  else warnAboutNode(build);
 }
 
 /** The version named on the command line, else the first one in the configuration, else v14. */
@@ -95,6 +126,7 @@ async function license(file: string | undefined, options: Options): Promise<void
     return;
   }
   const build = await chooseBuild(options);
+  prepareLaunch(build, options.docker);
   const interrupted = new AbortController();
   process.once("SIGINT", () => {
     interrupted.abort();
@@ -115,20 +147,21 @@ async function license(file: string | undefined, options: Options): Promise<void
 async function test(options: Options, playwrightArgs: readonly string[]): Promise<number> {
   const { config: file, docker, foundry } = options;
   // Report configuration problems here, where they are not buried in Playwright's output.
-  const { foundry: configured, testDir } = await loadConfig(file);
+  const { foundry: configured, packages, testDir } = await loadConfig(file);
   const versions = foundry?.split(",") ?? configured;
   assertModulePackage(dirname(file));
   assertModulePackage(testDir);
+  readPackages(packages);
+  requireLicense(docker);
   const builds = listBuilds(store);
   for (const version of versions) {
     const build = resolveBuild(builds, version);
-    if (!docker) warnAboutNode(build);
+    prepareLaunch(build, docker);
   }
-  requireLicense(docker);
 
   const playwright = createRequire(import.meta.url).resolve("@playwright/test/package.json");
   const config = new URL(`./playwright.config${extname(import.meta.url)}`, import.meta.url);
-  const { status } = spawnSync(
+  const playwrightRun = spawn(
     process.execPath,
     [
       join(dirname(playwright), "cli.js"),
@@ -146,20 +179,24 @@ async function test(options: Options, playwrightArgs: readonly string[]): Promis
       },
     },
   );
-  return status ?? 1;
+  // Ctrl+C reaches Playwright too. Wait for it to stop the servers.
+  process.on("SIGINT", () => undefined);
+  await once(playwrightRun, "exit");
+  return playwrightRun.exitCode ?? 1;
 }
 
 async function startUp(options: Options): Promise<void> {
   const { docker, keep, port, config } = options;
   const build = await chooseBuild(options);
-  if (!docker) warnAboutNode(build);
-  const packages = (await loadConfig(config)).packages.map(readPackage);
+  const packages = readPackages((await loadConfig(config)).packages);
   const [first] = packages;
   if (keep && docker) throw new Error("--keep works with direct launch only, not with --docker");
   if (keep && first === undefined) throw new Error("--keep needs at least one package");
+  const signature = requireLicense(docker);
+  prepareLaunch(build, docker);
   await up({
     build,
-    license: requireLicense(docker),
+    license: signature,
     packages,
     docker,
     hotReload: true,
@@ -195,7 +232,8 @@ export default defineConfig({
   packages: [{ path: "." }],
 });
 `,
-    [resolve("tests/live/join.test.ts")]: `import { expect, test } from "foundry-live-test";
+    [join(dirname(options.config), "tests", "live", "join.test.ts")]:
+      `import { expect, test } from "foundry-live-test";
 
 test("a player can join", async ({ foundry }) => {
   const player = await foundry.join({ name: "Player", role: "PLAYER" });

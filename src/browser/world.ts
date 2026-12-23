@@ -10,6 +10,9 @@ export const GAMEMASTER = "Gamemaster";
 export const ROLES = { PLAYER: 1, TRUSTED: 2, ASSISTANT: 3, GAMEMASTER: 4 } as const;
 export type Role = keyof typeof ROLES;
 
+const moduleIds = ({ packages }: FoundryServer): string[] =>
+  packages.filter(({ kind }) => kind === "module").map(({ id }) => id);
+
 /** Log in as the Gamemaster just long enough to prepare something. */
 async function asGamemaster<Result>(
   browser: Browser,
@@ -33,7 +36,7 @@ export async function createWorld(
   errors = new ErrorCollector(),
 ): Promise<FoundryServer> {
   const server = await startServer(options);
-  const modules = server.packages.filter(({ kind }) => kind === "module").map(({ id }) => id);
+  const modules = moduleIds(server);
   if (modules.length === 0) return server;
   try {
     const unknown = await asGamemaster(browser, server, errors, (page) =>
@@ -102,7 +105,7 @@ export async function ensureUser(
 
 /** Fail if a module is enabled but Foundry left it inactive, for example over a missing dependency. */
 export async function assertModulesActive(page: Page, server: FoundryServer): Promise<void> {
-  const modules = server.packages.filter(({ kind }) => kind === "module").map(({ id }) => id);
+  const modules = moduleIds(server);
   const inactive = await page.evaluate(
     (ids) =>
       ids.filter(

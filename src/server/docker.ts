@@ -1,12 +1,12 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFile, spawnSync } from "node:child_process";
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join, posix, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import type { FoundryBuild } from "../store/index.ts";
+import { type Child, startChild } from "./child.ts";
 import { layOutPackage, makeTemporaryFolder, packageTarget } from "./data-path.ts";
-import { describeExit } from "./direct.ts";
 import { foundryArguments, type Launcher, type LaunchPlan } from "./launcher.ts";
 import { PRELOAD_FILE } from "./preload-file.ts";
 
@@ -17,7 +17,6 @@ const APP = "resources/app";
 const HOME = "/home/node";
 const DATA = "/data";
 const PORT = 30_000;
-const STOP_TIMEOUT_MS = 5000;
 
 const run = promisify(execFile);
 
@@ -26,9 +25,23 @@ async function docker(...args: readonly string[]): Promise<string> {
     const { stdout } = await run("docker", [...args]);
     return stdout.trim();
   } catch (cause) {
-    const detail =
-      cause instanceof Error && "stderr" in cause ? String(cause.stderr).trim() : String(cause);
+    // There is no output if Docker itself is missing.
+    const output = cause instanceof Error && "stderr" in cause ? String(cause.stderr).trim() : "";
+    const detail = output === "" ? String(cause) : output;
     throw new Error(`docker ${args[0] ?? ""} failed: ${detail}`, { cause });
+  }
+}
+
+const imageOf = ({ version }: FoundryBuild): string => `${IMAGE}:${version}`;
+
+/** Download the image now if it is missing, rather than within the time limit of a test. */
+export function ensureImage(build: FoundryBuild): void {
+  const image = imageOf(build);
+  const { error, status } = spawnSync("docker", ["image", "inspect", image], { stdio: "ignore" });
+  if (error !== undefined) throw new Error(`Could not run docker: ${error.message}`);
+  if (status === 0) return;
+  if (spawnSync("docker", ["pull", image], { stdio: "inherit" }).status !== 0) {
+    throw new Error(`Could not download ${image}. Is Docker running, and is there such an image?`);
   }
 }
 
@@ -52,7 +65,7 @@ async function withScratch<Result>(work: (folder: string) => Promise<Result>): P
 export function dockerLauncher(plan: LaunchPlan): Launcher {
   const { build, dataPath, port, world, packages, host, onOutput } = plan;
   let container: string | undefined;
-  let child: ChildProcess | undefined;
+  let child: Child | undefined;
 
   const create = async (): Promise<void> => {
     // Containers of runs that were killed. Recent ones may belong to a run in progress. This is
@@ -84,7 +97,7 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
       // Keep the options.json of the data path instead of generating one.
       "--env=CONTAINER_PRESERVE_CONFIG=true",
       ...mounts.map(([from, to]) => `--mount=type=bind,source=${from},target=${to},readonly`),
-      `${IMAGE}:${build.version}`,
+      imageOf(build),
       // The image passes these to Node.
       `--import=file://${preload}?container`,
       `${APP}/main.mjs`,
@@ -100,28 +113,20 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
       if (container === undefined) await create();
       if (container === undefined) throw new Error("The container was not created");
       // Attached, so that the server sees its standard input close if this process is killed.
-      child = spawn("docker", ["start", "--attach", "--interactive", container], {
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      for (const stream of [child.stdout, child.stderr]) {
-        stream?.on("data", (chunk: Buffer) => {
-          onOutput(chunk.toString());
-        });
-      }
-      await once(child, "spawn");
+      child = await startChild(
+        "docker",
+        ["start", "--attach", "--interactive", container],
+        onOutput,
+      );
     },
-    exitReason: () => (child === undefined ? "not started" : describeExit(child)),
+    exitReason: () => (child === undefined ? "not started" : child.exitReason()),
     stop: async () => {
-      if (container === undefined || child === undefined) return;
-      if (describeExit(child) !== undefined) return;
-      const exited = once(child, "exit");
-      child.stdin?.end();
       const running = container;
-      const force = setTimeout(() => {
+      if (running === undefined) return;
+      // Killing the client would leave the container running.
+      await child?.stop(() => {
         void docker("kill", running).catch(() => undefined);
-      }, STOP_TIMEOUT_MS);
-      await exited;
-      clearTimeout(force);
+      });
     },
     readData: async (path) =>
       withScratch(async (scratch) => {
@@ -160,7 +165,7 @@ export function dockerLauncher(plan: LaunchPlan): Launcher {
         "--user=root",
         `--volumes-from=${container}`,
         "--entrypoint=rm",
-        `${IMAGE}:${build.version}`,
+        imageOf(build),
         "-rf",
         "--",
         target,

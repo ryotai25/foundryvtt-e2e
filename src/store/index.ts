@@ -3,7 +3,6 @@ export { inNodeRange } from "./node-range.ts";
 export {
   copySources,
   importLicense,
-  type Installed,
   installZip,
   keptDataPath,
   licensePath,

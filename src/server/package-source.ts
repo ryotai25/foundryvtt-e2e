@@ -9,10 +9,14 @@ export type PackageKind = "module" | "system";
 export interface PackageSource {
   readonly kind: PackageKind;
   readonly id: string;
-  readonly title: string;
   readonly path: string;
   /** Compendium pack folders, relative to the package. */
   readonly packs: readonly string[];
+}
+
+/** The declared packs that do not exist. Foundry starts with an empty one in their place. */
+export function missingPacks({ path, packs }: PackageSource): string[] {
+  return packs.filter((pack) => !existsSync(join(path, pack)));
 }
 
 export function readPackage(directory: string): PackageSource {
@@ -28,12 +32,11 @@ export function readPackage(directory: string): PackageSource {
   const manifest = readJsonObject(file);
   const id = requireString(manifest, "id", file);
   if (!/^[\w-]+$/.test(id)) throw new Error(`${file}: "${id}" is not a valid package id`);
-  const { packs = [], title } = manifest;
+  const { packs = [] } = manifest;
   if (!Array.isArray(packs)) throw new Error(`${file}: "packs" must be an array`);
   return {
     kind,
     id,
-    title: typeof title === "string" ? title : id,
     path,
     packs: packs.map((pack: unknown) => {
       if (!isObject(pack)) throw new Error(`${file}: every pack must be an object`);
