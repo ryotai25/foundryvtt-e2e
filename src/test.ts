@@ -1,7 +1,7 @@
 import { type Page, test as base } from "@playwright/test";
 
 import { ErrorCollector } from "./browser/errors.ts";
-import { login, openPage, prepareContext, submitJoin } from "./browser/login.ts";
+import { login, openPage, prepareContext, submitJoin, waitForReady } from "./browser/login.ts";
 import {
   assertModulesActive,
   createWorld,
@@ -37,6 +37,8 @@ export interface Foundry {
    * load. For checking that the server refuses someone.
    */
   tryJoin(user: string | Pick<JoinOptions, "name" | "page">): Promise<JoinAttempt>;
+  /** Load a page again, and wait until Foundry is ready. */
+  reload(page: Page): Promise<void>;
   /** The id of the world. */
   readonly worldId: string;
   /** Read a file by its path in the data path, such as "Data/worlds/...". Undefined if missing. */
@@ -179,6 +181,11 @@ export const test = base.extend<
         const page = await pageFor(name, given);
         const response = await submitJoin(page, world.server, name);
         return { page, status: response.status() };
+      },
+      reload: async (page) => {
+        const user = pages.find((entry) => entry.page === page)?.user ?? "The user";
+        await page.reload();
+        await waitForReady(page, user, world.server);
       },
       readData: async (path) => world.server.readData(path),
       writeData: async (path, text) => world.server.writeData(path, text),

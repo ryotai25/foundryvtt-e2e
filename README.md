@@ -40,6 +40,7 @@ The nearest `package.json` needs `"type": "module"`. Pages are ordinary Playwrig
 |---|---|
 | `join(user)` | Log in and wait until Foundry is ready. Creates the user if needed. Takes a name, or `{ name, role, page }` to log in on a page there already is |
 | `tryJoin(user)` | Send the join form and report the server's answer, such as 401 |
+| `reload(page)` | Load a page again and wait until Foundry is ready |
 | `reset()` | Replace the world with a new one |
 | `restart(whileStopped?)` | Restart the server on the same world |
 | `readData(path)`, `writeData(path, text)` | Read and write files of the data path |

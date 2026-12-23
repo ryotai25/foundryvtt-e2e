@@ -6,6 +6,7 @@ import type { FoundryGlobals } from "./page-globals.ts";
 
 const LOGIN_TIMEOUT_MS = 30_000;
 const NAVIGATION_TIMEOUT_MS = 5000;
+const NAVIGATION_ATTEMPTS = 4;
 
 /** Collect the errors of a browser context, and keep Foundry's first-time screens out of it. */
 export async function prepareContext(
@@ -44,16 +45,21 @@ export async function openPage(
 
 /**
  * Foundry sends a user it logs out to the join screen by itself. When that coincides with this
- * navigation, Chrome either aborts this one or never reports its end, so it is tried again.
+ * navigation, Chrome either aborts this one or never reports its end, so it is tried again. On a
+ * busy machine that can happen more than once.
  */
 async function openJoinScreen(page: Page, server: FoundryServer): Promise<void> {
-  const url = `${server.url}/join`;
-  try {
-    await page.goto(url, { timeout: NAVIGATION_TIMEOUT_MS });
-  } catch (error) {
-    if (!/ERR_ABORTED|Timeout/.test(String(error)) || page.isClosed()) throw error;
-    await page.waitForLoadState();
-    await page.goto(url);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // The last attempt may take as long as the test has left.
+      const timeout = attempt === NAVIGATION_ATTEMPTS ? 0 : NAVIGATION_TIMEOUT_MS;
+      await page.goto(`${server.url}/join`, { timeout });
+      return;
+    } catch (error) {
+      const collided = /ERR_ABORTED|interrupted by another navigation|Timeout/.test(String(error));
+      if (!collided || page.isClosed() || attempt === NAVIGATION_ATTEMPTS) throw error;
+      await page.waitForLoadState();
+    }
   }
 }
 
@@ -108,7 +114,7 @@ export async function waitForReady(page: Page, user: string, server: FoundryServ
   } catch (cause) {
     const tail = server.log().trimEnd().split("\n").slice(-10).join("\n");
     throw new Error(
-      `${user} logged in but Foundry did not become ready (at ${page.url()}).\n` +
+      `${user} is logged in, but Foundry did not become ready (at ${page.url()}).\n` +
         `The end of the server log:\n${tail}`,
       { cause },
     );
