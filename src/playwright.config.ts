@@ -12,7 +12,7 @@ if (file === undefined) throw new Error("Run Playwright through: foundry-live-te
 
 const config = await loadConfig(file);
 const docker = process.env["FOUNDRY_LIVE_TEST_DOCKER"] === "1";
-const version = process.env["FOUNDRY_LIVE_TEST_VERSION"];
+const versions = process.env["FOUNDRY_LIVE_TEST_VERSIONS"]?.split(",") ?? config.foundry;
 const store = openStore();
 const builds = listBuilds(store);
 const packages = config.packages.map(readPackage);
@@ -24,12 +24,14 @@ export default defineConfig<object, { foundryTarget: FoundryTarget | undefined }
   reporter: "list",
   // Starting a server and logging in several users has to fit in one test.
   timeout: 60_000,
+  // Each worker runs a Foundry server and several browsers.
+  workers: 2,
   use: {
     channel: "chrome",
     screenshot: "only-on-failure",
     viewport: { width: 1400, height: 900 },
   },
-  projects: (version === undefined ? config.foundry : [version]).map((wanted) => {
+  projects: versions.map((wanted) => {
     const build = resolveBuild(builds, wanted);
     return {
       name: `foundry-${build.version}`,

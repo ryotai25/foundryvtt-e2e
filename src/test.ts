@@ -188,14 +188,14 @@ export const test = base.extend<
       },
     });
 
-    if (testInfo.status !== testInfo.expectedStatus) {
+    await closePages();
+    const remaining = errors.remaining();
+    if (testInfo.status !== testInfo.expectedStatus || remaining.length > 0) {
       await testInfo.attach("foundry-server.log", {
         body: world.server.log(),
         contentType: "text/plain",
       });
     }
-    await closePages();
-    const remaining = errors.remaining();
     if (remaining.length > 0) {
       throw new Error(`Errors in the browser during the test:\n${remaining.join("\n")}`);
     }

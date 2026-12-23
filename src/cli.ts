@@ -23,20 +23,22 @@ import {
   saveLicense,
   SOURCE_FOLDERS,
 } from "./store/index.ts";
+import { splitTestArgs } from "./test-args.ts";
 import { up } from "./up.ts";
 
 const USAGE = `Usage: foundry-live-test <command> [options]
 
   install <zip>       Extract a Foundry zip and register it
   license [<file>]    Import a signed license.json, or sign one in the browser
-  test [-- <args>]    Run the tests, passing <args> to Playwright
+  test [<args>]       Run the tests, passing any other option to Playwright
   up                  Start the environment of the tests, to use by hand
   source [<folder>]   Copy Foundry's client and common sources (default: foundry)
   init                Create a configuration and a first test
 
 Options:
   --config <file>     Configuration file (default: foundry.config.ts)
-  --foundry <version> Foundry version, such as 14 or 14.371 (default: from the configuration)
+  --foundry <version> Foundry version, such as 14 or 14.371 (default: from the configuration).
+                      "test" takes several, separated by commas
   --docker            Run Foundry in Docker (test, up, license)
   --keep              Keep the world for the next time (up)
   --port <number>     Port to listen on (up)
@@ -113,11 +115,12 @@ async function license(file: string | undefined, options: Options): Promise<void
 async function test(options: Options, playwrightArgs: readonly string[]): Promise<number> {
   const { config: file, docker, foundry } = options;
   // Report configuration problems here, where they are not buried in Playwright's output.
-  const { foundry: versions, testDir } = await loadConfig(file);
+  const { foundry: configured, testDir } = await loadConfig(file);
+  const versions = foundry?.split(",") ?? configured;
   assertModulePackage(dirname(file));
   assertModulePackage(testDir);
   const builds = listBuilds(store);
-  for (const version of foundry === undefined ? versions : [foundry]) {
+  for (const version of versions) {
     const build = resolveBuild(builds, version);
     if (!docker) warnAboutNode(build);
   }
@@ -139,7 +142,7 @@ async function test(options: Options, playwrightArgs: readonly string[]): Promis
         ...process.env,
         FOUNDRY_LIVE_TEST_CONFIG: file,
         FOUNDRY_LIVE_TEST_DOCKER: docker ? "1" : "0",
-        ...(foundry === undefined ? {} : { FOUNDRY_LIVE_TEST_VERSION: foundry }),
+        FOUNDRY_LIVE_TEST_VERSIONS: versions.join(","),
       },
     },
   );
@@ -210,9 +213,7 @@ test("a player can join", async ({ foundry }) => {
 }
 
 async function main(args: readonly string[]): Promise<number> {
-  const separator = args.indexOf("--");
-  const own = separator === -1 ? args : args.slice(0, separator);
-  const passed = separator === -1 ? [] : args.slice(separator + 1);
+  const { own, passed } = args[0] === "test" ? splitTestArgs(args) : { own: args, passed: [] };
   const { values, positionals } = parseArgs({
     args: [...own],
     allowPositionals: true,

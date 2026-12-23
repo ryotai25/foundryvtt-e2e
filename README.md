@@ -60,10 +60,10 @@ foundry-live-test up                    # the same environment, to use by hand
 foundry-live-test source                # Foundry's sources for type reference, in foundry/
 foundry-live-test license               # sign in the browser instead of importing
 foundry-live-test test --docker         # run Foundry in Docker
-foundry-live-test test --foundry 14.370 -- --grep player
+foundry-live-test test --foundry 14.370,14.371 --grep player
 ```
 
-Options after `--` go to Playwright.
+`test` passes the options it does not know to Playwright. An npm script such as `"verify:live": "foundry-live-test test"` therefore takes both kinds: `npm run verify:live -- --foundry 14.370 --grep player`. Two workers run by default.
 
 ## Development
 
