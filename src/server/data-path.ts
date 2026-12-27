@@ -19,8 +19,8 @@ import { dirname, join } from "node:path";
 import type { FoundryBuild } from "../store/index.ts";
 import type { PackageSource } from "./package-source.ts";
 
-export const WORLD_ID = "live-test";
-const STUB_SYSTEM_ID = "live-test-stub";
+export const WORLD_ID = "e2e";
+const STUB_SYSTEM_ID = "e2e-stub";
 
 function writeJson(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -141,7 +141,7 @@ export function fillDataPath(root: string, options: DataPathOptions): void {
   if (systems.length === 0) {
     writeJson(join(root, "Data", "systems", STUB_SYSTEM_ID, "system.json"), {
       id: STUB_SYSTEM_ID,
-      title: "Live Test Stub",
+      title: "E2E Stub",
       description: "An empty system.",
       version: "1.0.0",
       compatibility,
@@ -151,7 +151,7 @@ export function fillDataPath(root: string, options: DataPathOptions): void {
   if (existsSync(world)) return;
   writeJson(world, {
     id: WORLD_ID,
-    title: "Live Test",
+    title: "E2E",
     description: "",
     system: systems[0]?.id ?? STUB_SYSTEM_ID,
     coreVersion: build.version,
@@ -166,7 +166,7 @@ export function fillDataPath(root: string, options: DataPathOptions): void {
  */
 export function claimDataPath(root: string): () => void {
   mkdirSync(root, { recursive: true });
-  const file = join(root, "foundry-live-test.lock");
+  const file = join(root, "foundryvtt-e2e.lock");
   if (existsSync(file)) {
     const owner = Number(readFileSync(file, "utf8"));
     if (isRunning(owner))
@@ -193,5 +193,5 @@ function isRunning(pid: number): boolean {
 
 /** Create an empty folder for a disposable data path. The caller removes it. */
 export function makeTemporaryFolder(): string {
-  return mkdtempSync(join(realpathSync(tmpdir()), "foundry-live-test-"));
+  return mkdtempSync(join(realpathSync(tmpdir()), "foundryvtt-e2e-"));
 }

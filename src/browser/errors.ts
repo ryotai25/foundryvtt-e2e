@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 import type { FoundryGlobals } from "./page-globals.ts";
 
-const BINDING = "__foundryLiveTestNotified";
+const BINDING = "__foundryvttE2eNotified";
 
 interface Problem {
   readonly user: string;

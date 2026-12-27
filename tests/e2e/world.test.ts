@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "../../src/index.ts";
 
-const KEY = ["live-test-notes", "greeting"] as const;
+const KEY = ["e2e-notes", "greeting"] as const;
 
 test("a file starts with a new world and its module enabled", async ({ foundry }) => {
   const gm = await foundry.join("Gamemaster");
@@ -11,7 +11,7 @@ test("a file starts with a new world and its module enabled", async ({ foundry }
   expect(await gm.evaluate(([scope, key]) => game.settings.get(scope, key), KEY)).toBe("hello");
   expect(
     await gm.evaluate(
-      async () => (await game.packs.get("live-test-notes.notes")?.getDocuments())?.length,
+      async () => (await game.packs.get("e2e-notes.notes")?.getDocuments())?.length,
     ),
   ).toBe(0);
   await gm.evaluate(([scope, key]) => game.settings.set(scope, key, "changed"), KEY);
@@ -47,22 +47,22 @@ test("a folder of the data path can be replaced while the server is stopped", as
   foundry,
 }) => {
   const module = fileURLToPath(new URL("fixtures/notes", import.meta.url));
-  const added = "Data/modules/live-test-added";
+  const added = "Data/modules/e2e-added";
   await foundry.restart(async () => {
     await foundry.copyData(module, added);
     await foundry.writeData(`${added}/stale.txt`, "from the old release");
     await foundry.copyData(module, added);
   });
   expect(await foundry.readData(`${added}/stale.txt`)).toBeUndefined();
-  expect(await foundry.readData(`${added}/notes.js`)).toContain("live-test-notes");
+  expect(await foundry.readData(`${added}/notes.js`)).toContain("e2e-notes");
   await foundry.writeData(`${added}/notes.js`, "// changed\n");
-  expect(readFileSync(`${module}/notes.js`, "utf8")).toContain("live-test-notes");
+  expect(readFileSync(`${module}/notes.js`, "utf8")).toContain("e2e-notes");
   await foundry.join("Gamemaster");
 });
 
 test("the package under test cannot be written to", async ({ foundry }) => {
   await expect(
-    foundry.writeData("Data/modules/live-test-notes/notes.js", "overwritten"),
+    foundry.writeData("Data/modules/e2e-notes/notes.js", "overwritten"),
   ).rejects.toThrow();
   await expect(foundry.writeData("../outside.txt", "")).rejects.toThrow("not inside");
   const elsewhere = fileURLToPath(new URL("fixtures", import.meta.url));

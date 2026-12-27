@@ -61,7 +61,7 @@ export function resolveBuild(builds: readonly FoundryBuild[], wanted: string): F
     const installed = builds.map((candidate) => candidate.version).join(", ");
     throw new Error(
       `Foundry ${wanted} is not installed (installed: ${installed === "" ? "none" : installed}). ` +
-        "Run: foundry-live-test install <zip>",
+        "Run: foundryvtt-e2e install <zip>",
     );
   }
   return newest;

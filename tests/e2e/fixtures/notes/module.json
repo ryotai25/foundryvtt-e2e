@@ -1,7 +1,7 @@
 {
-  "id": "live-test-notes",
-  "title": "Live Test Notes",
-  "description": "A module used by the tests of foundry-live-test.",
+  "id": "e2e-notes",
+  "title": "E2E Notes",
+  "description": "A module used by the tests of foundryvtt-e2e.",
   "version": "1.0.0",
   "compatibility": { "minimum": "13", "verified": "14" },
   "esmodules": ["notes.js"],

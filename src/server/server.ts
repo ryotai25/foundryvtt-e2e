@@ -14,10 +14,10 @@ import type { Launcher } from "./launcher.ts";
 import type { PackageSource } from "./package-source.ts";
 
 /** The host name of containers, when no signature decides it. */
-const DOCKER_HOST_NAME = "foundry-live-test";
+const DOCKER_HOST_NAME = "foundryvtt-e2e";
 const POLL_MS = 50;
 /** Printed by the preload script. */
-const LISTENING = "foundry-live-test: listening";
+const LISTENING = "foundryvtt-e2e: listening";
 
 export interface ServerOptions {
   readonly build: FoundryBuild;
@@ -112,7 +112,7 @@ async function waitForPage(
     if (page?.endsWith("/license") === true) {
       return (
         "Foundry did not accept the license signature. A signature belongs to one host name. " +
-        "Sign again with: foundry-live-test license"
+        "Sign again with: foundryvtt-e2e license"
       );
     }
     if (page?.endsWith("/setup") === true || page?.endsWith("/auth") === true) {
@@ -224,7 +224,7 @@ async function start(
 /** Start Foundry on a new, empty world. */
 export async function startServer(options: ServerOptions): Promise<FoundryServer> {
   if (!existsSync(options.license)) {
-    throw new Error(`No license signature at ${options.license}. Run: foundry-live-test license`);
+    throw new Error(`No license signature at ${options.license}. Run: foundryvtt-e2e license`);
   }
   return start(options);
 }

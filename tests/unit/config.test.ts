@@ -19,7 +19,7 @@ describe("resolveConfig", () => {
       {
         foundry: ["14"],
         packages: [resolve("/repo"), resolve("/sys")],
-        testDir: resolve("/repo/tests/live"),
+        testDir: resolve("/repo/tests/e2e"),
         shareWorld: false,
         language: undefined,
       },
@@ -62,7 +62,7 @@ describe("ErrorCollector", () => {
 describe("assertModulePackage", () => {
   it("looks at the nearest package.json", () => {
     const root = mkdtempSync(join(tmpdir(), "flt-unit-"));
-    const inner = join(root, "tests", "live");
+    const inner = join(root, "tests", "e2e");
     mkdirSync(inner, { recursive: true });
     try {
       writeFileSync(join(root, "package.json"), "{}");

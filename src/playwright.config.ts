@@ -1,4 +1,4 @@
-/** The Playwright configuration behind `foundry-live-test test`. */
+/** The Playwright configuration behind `foundryvtt-e2e test`. */
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
 
@@ -7,12 +7,12 @@ import { readPackage } from "./server/index.ts";
 import { licensePath, listBuilds, openStore, resolveBuild } from "./store/index.ts";
 import type { FoundryTarget } from "./test.ts";
 
-const file = process.env["FOUNDRY_LIVE_TEST_CONFIG"];
-if (file === undefined) throw new Error("Run Playwright through: foundry-live-test test");
+const file = process.env["FOUNDRYVTT_E2E_CONFIG"];
+if (file === undefined) throw new Error("Run Playwright through: foundryvtt-e2e test");
 
 const config = await loadConfig(file);
-const docker = process.env["FOUNDRY_LIVE_TEST_DOCKER"] === "1";
-const versions = process.env["FOUNDRY_LIVE_TEST_VERSIONS"]?.split(",") ?? config.foundry;
+const docker = process.env["FOUNDRYVTT_E2E_DOCKER"] === "1";
+const versions = process.env["FOUNDRYVTT_E2E_VERSIONS"]?.split(",") ?? config.foundry;
 const store = openStore();
 const builds = listBuilds(store);
 const packages = config.packages.map(readPackage);

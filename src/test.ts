@@ -102,7 +102,7 @@ export const test = base.extend<
 
   foundry: async ({ browser, foundryTarget: target, worldHolder: holder }, use, testInfo) => {
     if (target === undefined) {
-      throw new Error("Run these tests with: foundry-live-test test");
+      throw new Error("Run these tests with: foundryvtt-e2e test");
     }
     const errors = new ErrorCollector();
     let pages: { readonly user: string; readonly page: Page }[] = [];

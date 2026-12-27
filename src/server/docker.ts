@@ -10,7 +10,7 @@ import { layOutPackage, makeTemporaryFolder, packageTarget } from "./data-path.t
 import { foundryArguments, type Launcher, type LaunchPlan } from "./launcher.ts";
 import { PRELOAD_FILE } from "./preload-file.ts";
 
-const LABEL = "foundry-live-test";
+const LABEL = "foundryvtt-e2e";
 const IMAGE = "felddy/foundryvtt";
 /** Where the image installs Foundry, relative to its working directory. */
 const APP = "resources/app";

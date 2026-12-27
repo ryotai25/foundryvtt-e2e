@@ -2,7 +2,7 @@
   "options": { "typeAware": true },
   "plugins": ["typescript", "import", "unicorn", "node", "promise"],
   "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
-  "ignorePatterns": ["dist", "tests/live/fixtures"],
+  "ignorePatterns": ["dist", "tests/e2e/fixtures"],
   "rules": {
     "no-await-in-loop": "off",
     "eqeqeq": "error",
@@ -40,7 +40,7 @@
   "overrides": [
     {
       // Code sent to the page reaches Foundry through globalThis, which has no type of its own.
-      "files": ["src/browser/**", "tests/live/**"],
+      "files": ["src/browser/**", "tests/e2e/**"],
       "rules": { "typescript/no-unsafe-type-assertion": "off" }
     },
     {

@@ -11,7 +11,7 @@ export interface FoundryConfig {
   readonly packages: readonly { readonly path: string }[];
   /** A real system to use in place of the empty one. */
   readonly system?: { readonly path: string };
-  /** Where the tests are, relative to the configuration file. Defaults to "tests/live". */
+  /** Where the tests are, relative to the configuration file. Defaults to "tests/e2e". */
   readonly testDir?: string;
   /** Interface language, such as "ja". Its translation module has to be among the packages. */
   readonly language?: string;
@@ -47,7 +47,7 @@ export function resolveConfig(value: unknown, file: string): ResolvedConfig {
     isObject(entry) && typeof entry["path"] === "string"
       ? resolve(base, entry["path"])
       : fail("every package needs a path");
-  const { foundry, packages, system, testDir = "tests/live", shareWorld = false, language } = value;
+  const { foundry, packages, system, testDir = "tests/e2e", shareWorld = false, language } = value;
   if (
     !Array.isArray(foundry) ||
     foundry.length === 0 ||
@@ -90,7 +90,7 @@ export function assertModulePackage(directory: string): void {
 export async function loadConfig(path: string): Promise<ResolvedConfig> {
   const file = resolve(path);
   if (!existsSync(file)) {
-    throw new Error(`No configuration at ${file}. Create one with: foundry-live-test init`);
+    throw new Error(`No configuration at ${file}. Create one with: foundryvtt-e2e init`);
   }
   const module: unknown = await import(pathToFileURL(file).href);
   return resolveConfig(isObject(module) ? module["default"] : undefined, file);

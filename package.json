@@ -1,11 +1,11 @@
 {
-  "name": "foundry-live-test",
+  "name": "@ryotai25/foundryvtt-e2e",
   "version": "0.0.0",
   "private": true,
   "description": "End-to-end tests for Foundry VTT packages against a real Foundry server.",
   "license": "MIT",
   "bin": {
-    "foundry-live-test": "dist/cli.js"
+    "foundryvtt-e2e": "dist/cli.js"
   },
   "files": [
     "dist"
@@ -29,7 +29,7 @@
     "test": "node --test \"tests/unit/**/*.test.ts\"",
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node -e \"fs.chmodSync('dist/cli.js', 0o755)\"",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build",
-    "test:live": "node src/cli.ts test --config tests/live/foundry.config.ts",
+    "test:e2e": "node src/cli.ts test --config tests/e2e/foundry.config.ts",
     "prepare": "npm run build"
   },
   "devDependencies": {

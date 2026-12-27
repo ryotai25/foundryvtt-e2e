@@ -1,6 +1,6 @@
 # Design
 
-Status: step 4 of the [plan](#plan) is under way. The tool is implemented, including Docker and every command below. The six repos below each have their live tests on it in a `test/foundry-live-test` branch, none of them merged yet. The name is provisional.
+Status: step 4 of the [plan](#plan) is under way. The tool is implemented, including Docker and every command below. The six repos below have moved their E2E tests to it, under its earlier name `foundry-live-test`: backstage and emoklore in pull requests, the others merged locally. They still have to follow the rename.
 
 ## Purpose
 
@@ -77,7 +77,14 @@ Based on each project's README and documentation, read on 2026-12-23.
 
 The aim is Obsidian's kind of environment with Grafana's way of writing tests. The Obsidian tool offers both a full reset that restarts the app and a quick reset of the data alone.
 
-Downloading the app automatically is the one thing that cannot be copied: Foundry is paid software and needs the user's license.
+Downloading the app automatically is left out on purpose: Foundry is paid software and needs the user's license.
+
+Two projects test Foundry packages themselves (READMEs read on 2026-12-27).
+
+| Project | What it does | How this tool differs |
+|---|---|---|
+| [@thefehr/foundry-playwright](https://github.com/TheFehr/foundry-playwright) (MIT) | Playwright on v13 and v14, against a running Foundry or one it starts in Docker with the user's Foundry account. Rich helpers for dnd5e and PF2e: Actors, sheets, dropping items | Starts Foundry directly too, from a zip, without an account. Each test file gets a new data path. No helpers for particular systems |
+| [foundryvtt-test-framework](https://github.com/Tiamanti/foundryvtt-test-framework) (GPL-3.0-or-later) | A real v14 server with Foundry's client on jsdom under Vitest, which is fast but has no canvas or layout; or Chromium through Playwright. Helpers for wfrp4e and impmal. Can download Foundry with the user's license | Always a real browser, so layout and canvas count. v13 as well. The world is new for each file, not restored once per run |
 
 ### How to write tests
 
@@ -100,8 +107,8 @@ export default defineConfig({
 ```
 
 ```ts
-// tests/live/lockout.test.ts
-import { test, expect } from "foundry-live-test";
+// tests/e2e/lockout.test.ts
+import { test, expect } from "@ryotai25/foundryvtt-e2e";
 
 test("a player is sent back to the join screen", async ({ foundry }) => {
   const gm = await foundry.join("Gamemaster");
@@ -172,7 +179,7 @@ Docker runs [`felddy/foundryvtt`](https://github.com/felddy/foundryvtt-docker), 
 ### Locations
 
 ```
-~/.local/share/foundry-live-test/
+~/.local/share/foundryvtt-e2e/
 ├── app/14.371/             extracted app
 ├── app/13.351/
 ├── license/                signatures (one for direct launch, one for Docker)
@@ -247,7 +254,7 @@ Node 24 and 26 are supported. `engines` follows what 14.371 declares, `>=24.22.3
 ## Limiting dependence on one author
 
 - Nothing from this tool goes into the packages it tests. It is only a `devDependency`
-- In each repo, `tests/live/` has its own `package.json`, so regular CI and releases work without this tool
+- In each repo, `tests/e2e/` has its own `package.json`, so regular CI and releases work without this tool
 - Do not invent ways of writing tests. Keep them in ordinary style, so that most would survive dropping this tool
 
 ## Decisions (2026-12-23)
@@ -268,9 +275,14 @@ Playwright's worker fixtures are reused across files, so the world has to be rec
 
 With six repos side by side, what repeats is small: opening a sidebar tab (one line) and opening Configure Settings (a few). Both depend on Foundry's markup, so in this tool one change in Foundry would break every repo at once, and each repo waits for something different afterwards. `foundry.reload()` is here because knowing when a client is ready again is the tool's own business.
 
+### The name is `@ryotai25/foundryvtt-e2e` (2026-12-27)
+
+It says what the tool is for: E2E tests on a real Foundry VTT. "Foundry" alone is also the name of an Ethereum development tool, so `foundryvtt` is easier to find. The scope keeps it from looking official, or like the one definitive tool. The command and the repository are `foundryvtt-e2e`, without the scope, and so are the folder, the environment variables and the Docker label.
+
 ## Still open
 
-The name, to be settled before publishing. `foundry-live-test`, `fvtt-live` and `playwright-foundryvtt` are unused on npm (2026-12-23). "Foundry" is also the name of an Ethereum development tool, so a name containing `fvtt` or `foundryvtt` is easier to find.
+- Whether to publish to npm
+- Whether the npm scope `@ryotai25` can be had. If not, only the scope changes: it is written in `package.json` and in the examples of the documentation, and `init` reads it from `package.json`
 
 ## Checked before implementation (2026-12-23)
 
@@ -295,7 +307,7 @@ Neither mentions automated tests or CI. This is our reading of the text, not som
 ## Plan
 
 1. Finish the pre-implementation checks and record the results here (done)
-2. Build direct launch, disposable worlds and login, then move the live tests of backstage and declutter onto them (done, in branches)
+2. Build direct launch, disposable worlds and login, then move the E2E tests of backstage and declutter onto them (done, in branches)
 3. Add `source` and Docker (done), and use them in regrid and emoklore (in branches)
 4. Extend to the remaining repos (done, in branches), merge, and remove every reference to `~/FoundryVTT`
 5. Decide whether to publish

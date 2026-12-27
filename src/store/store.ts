@@ -23,9 +23,9 @@ export interface Store {
 }
 
 export function openStore(root?: string): Store {
-  const { FOUNDRY_LIVE_TEST_HOME: override, XDG_DATA_HOME: data } = process.env;
+  const { FOUNDRYVTT_E2E_HOME: override, XDG_DATA_HOME: data } = process.env;
   return {
-    root: root ?? override ?? join(data ?? join(homedir(), ".local", "share"), "foundry-live-test"),
+    root: root ?? override ?? join(data ?? join(homedir(), ".local", "share"), "foundryvtt-e2e"),
   };
 }
 
@@ -123,7 +123,7 @@ export function keptDataPath(store: Store, packageId: string, generation: number
 /** The folders of a build that `copySources` copies. */
 export const SOURCE_FOLDERS = ["client", "common"] as const;
 
-const SOURCE_MARKER = ".foundry-live-test";
+const SOURCE_MARKER = ".foundryvtt-e2e";
 
 /**
  * Copy the client and common sources of a build, for type reference. Replaces only folders that an

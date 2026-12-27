@@ -12,7 +12,7 @@
 import { openSync } from "node:fs";
 import { Server, Socket } from "node:net";
 
-const LISTENING = "foundry-live-test: listening";
+const LISTENING = "foundryvtt-e2e: listening";
 
 const inContainer = new URL(import.meta.url).search === "?container";
 const host = inContainer ? "0.0.0.0" : "127.0.0.1";
@@ -23,7 +23,7 @@ const { listen } = Server.prototype;
 Server.prototype.listen = function (this: Server, ...args: unknown[]): Server {
   const [port] = args;
   if (typeof port !== "number") {
-    throw new TypeError("foundry-live-test: Foundry listened in an unexpected way");
+    throw new TypeError("foundryvtt-e2e: Foundry listened in an unexpected way");
   }
   const callback = args.find((arg) => typeof arg === "function");
   this.once("listening", () => {

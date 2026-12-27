@@ -138,7 +138,7 @@ describe("a kept data path", () => {
     assert.throws(() => claimDataPath(kept), /in use by process/);
     release();
     // Left behind by a process that was killed.
-    writeFileSync(join(kept, "foundry-live-test.lock"), "999999999");
+    writeFileSync(join(kept, "foundryvtt-e2e.lock"), "999999999");
     claimDataPath(kept)();
     assert.deepEqual(readdirSync(kept), []);
   });

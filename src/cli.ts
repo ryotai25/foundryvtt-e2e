@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { assertModulePackage, loadConfig } from "./config.ts";
+import { readJsonObject, requireString } from "./json.ts";
 import {
   ensureImage,
   missingPacks,
@@ -33,7 +34,7 @@ import {
 import { splitTestArgs } from "./test-args.ts";
 import { up } from "./up.ts";
 
-const USAGE = `Usage: foundry-live-test <command> [options]
+const USAGE = `Usage: foundryvtt-e2e <command> [options]
 
   install <zip>       Extract a Foundry zip and register it
   license [<file>]    Import a signed license.json, or sign one in the browser
@@ -104,7 +105,7 @@ function requireLicense(docker: boolean): string {
   const file = licensePath(store, docker ? "docker" : "direct");
   if (existsSync(file)) return file;
   const flag = docker ? " --docker" : "";
-  throw new Error(`No license signature. Run: foundry-live-test license${flag}`);
+  throw new Error(`No license signature. Run: foundryvtt-e2e license${flag}`);
 }
 
 function install(zip: string): void {
@@ -173,9 +174,9 @@ async function test(options: Options, playwrightArgs: readonly string[]): Promis
       stdio: "inherit",
       env: {
         ...process.env,
-        FOUNDRY_LIVE_TEST_CONFIG: file,
-        FOUNDRY_LIVE_TEST_DOCKER: docker ? "1" : "0",
-        FOUNDRY_LIVE_TEST_VERSIONS: versions.join(","),
+        FOUNDRYVTT_E2E_CONFIG: file,
+        FOUNDRYVTT_E2E_DOCKER: docker ? "1" : "0",
+        FOUNDRYVTT_E2E_VERSIONS: versions.join(","),
       },
     },
   );
@@ -224,16 +225,18 @@ async function source(folder: string, options: Options): Promise<void> {
 }
 
 function init(options: Options): void {
+  const manifest = fileURLToPath(new URL("../package.json", import.meta.url));
+  const packageName = requireString(readJsonObject(manifest), "name", manifest);
   const files = {
-    [options.config]: `import { defineConfig } from "foundry-live-test";
+    [options.config]: `import { defineConfig } from "${packageName}";
 
 export default defineConfig({
   foundry: ["14"],
   packages: [{ path: "." }],
 });
 `,
-    [join(dirname(options.config), "tests", "live", "join.test.ts")]:
-      `import { expect, test } from "foundry-live-test";
+    [join(dirname(options.config), "tests", "e2e", "join.test.ts")]:
+      `import { expect, test } from "${packageName}";
 
 test("a player can join", async ({ foundry }) => {
   const player = await foundry.join({ name: "Player", role: "PLAYER" });
