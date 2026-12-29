@@ -11,7 +11,7 @@ Status: early. It works on Foundry 13.351 and v14, directly or in Docker, but is
 You need Google Chrome, your own Foundry license, and the Node.js package of Foundry as a zip.
 
 ```sh
-npm install --save-dev @playwright/test github:ryotai25/foundryvtt-e2e
+npm install --save-dev @playwright/test github:ryotai25/foundryvtt-e2e#v0.1.0
 npx --no-install foundryvtt-e2e install FoundryVTT-Node-14.371.zip
 npx --no-install foundryvtt-e2e license path/to/Config/license.json   # signed on this machine
 npx --no-install foundryvtt-e2e test                                  # reads foundry.config.ts
