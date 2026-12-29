@@ -4,16 +4,17 @@ Test Foundry VTT modules and systems against a real Foundry server, in a throwaw
 
 This is an unofficial tool, not affiliated with or endorsed by Foundry Gaming LLC.
 
-Status: early. It works on Foundry 13.351 and v14, directly or in Docker, but is not published. See [docs/design.md](docs/design.md) for the reasoning.
+Status: early. It works on Foundry 13.351 and v14, directly or in Docker, but is not on npm yet. See [docs/design.md](docs/design.md) for the reasoning.
 
 ## Usage
 
 You need Google Chrome, your own Foundry license, and the Node.js package of Foundry as a zip.
 
 ```sh
-foundryvtt-e2e install FoundryVTT-Node-14.371.zip
-foundryvtt-e2e license path/to/Config/license.json   # signed on this machine
-foundryvtt-e2e test                                  # reads foundry.config.ts
+npm install --save-dev @playwright/test github:ryotai25/foundryvtt-e2e
+npx --no-install foundryvtt-e2e install FoundryVTT-Node-14.371.zip
+npx --no-install foundryvtt-e2e license path/to/Config/license.json   # signed on this machine
+npx --no-install foundryvtt-e2e test                                  # reads foundry.config.ts
 ```
 
 ```ts
@@ -66,6 +67,8 @@ From 14.371 on, Foundry sends the world to the same user at most once every six 
 Foundry opens User Configuration on every login of a player without a character. It can cover what a test wants to click, so close it or give the player a character first.
 
 ### Other commands
+
+Run these with `npx --no-install`, or from an npm script.
 
 ```sh
 foundryvtt-e2e init                  # create a configuration and a first test

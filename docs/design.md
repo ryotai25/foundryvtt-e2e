@@ -1,6 +1,6 @@
 # Design
 
-Status: step 4 of the [plan](#plan) is under way. The tool is implemented, including Docker and every command below. The six repos below have moved their E2E tests to it, under its earlier name `foundry-live-test`: backstage and emoklore in pull requests, the others merged locally. They still have to follow the rename.
+Status: step 4 of the [plan](#plan) is under way. The tool is implemented, including Docker and every command below. Of the six repos below, backstage, bcdice, declutter and force-player-settings have moved their E2E tests to it. emoklore has a pull request open, and regrid a branch.
 
 ## Purpose
 
@@ -281,8 +281,7 @@ It says what the tool is for: E2E tests on a real Foundry VTT. "Foundry" alone i
 
 ## Still open
 
-- Whether to publish to npm
-- Whether the npm scope `@ryotai25` can be had. If not, only the scope changes: it is written in `package.json` and in the examples of the documentation, and `init` reads it from `package.json`
+- Whether to publish to npm. Until then, repos install it from GitHub
 
 ## Checked before implementation (2026-12-23)
 
@@ -307,7 +306,7 @@ Neither mentions automated tests or CI. This is our reading of the text, not som
 ## Plan
 
 1. Finish the pre-implementation checks and record the results here (done)
-2. Build direct launch, disposable worlds and login, then move the E2E tests of backstage and declutter onto them (done, in branches)
-3. Add `source` and Docker (done), and use them in regrid and emoklore (in branches)
-4. Extend to the remaining repos (done, in branches), merge, and remove every reference to `~/FoundryVTT`
-5. Decide whether to publish
+2. Build direct launch, disposable worlds and login, then move the E2E tests of backstage and declutter onto them (done)
+3. Add `source` and Docker (done), and use them in regrid and emoklore (not merged yet)
+4. Extend to the remaining repos (done), and remove what each repo used before
+5. Decide whether to publish to npm
